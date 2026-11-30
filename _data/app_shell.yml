@@ -1,0 +1,16 @@
+# Everything the app needs, apart from audio, to start with no network. The
+# service worker precaches exactly these URLs (relative to the site root), and
+# _plugins/app_shell_version.rb names the cache after a digest of their built
+# contents, so a file missing from this list is neither available offline on
+# the first visit nor refreshed when it changes.
+- index.html
+- js/cim.js
+- js/vendor/Tone.js
+- assets/css/style.css
+- assets/fonts/forkawesome-webfont.woff2?v=1.2.0
+- assets/manifest.json
+- assets/images/favicon.png
+- assets/images/cim_logo.png
+- assets/images/cim_logo_64.png
+- assets/images/cim_logo_512.png
+- THIRD_PARTY_NOTICES.html

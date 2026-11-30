@@ -85,9 +85,17 @@ Corollaries:
 - Piano sample filenames contain `#` (e.g. `D#3v11.mp3`), URL-encoded to
   `%23` by the Liquid that builds `INSTRUMENT_INFO`. This is deliberate;
   don't rename the files or "fix" the encoding.
-- `sw.js` is a cache-first service worker (web only). If you change which
-  assets exist, remember it precaches from Liquid-generated lists; bump the
-  cache version (`APP_CACHE`) when changing cached content.
+- `sw.js` is a cache-first service worker (web only) with two caches. The
+  app shell cache holds the files listed in `_data/app_shell.yml` and is
+  named after a digest of their built contents, which
+  `_plugins/app_shell_version.rb` writes into `_site/sw.js` after the build;
+  there is nothing to bump by hand, but a new non-audio asset has to be added
+  to that list (an e2e test fails if the app loads one that isn't). The audio
+  cache (`AUDIO_CACHE`) has a fixed name and is filled from Liquid-generated
+  lists; only files missing from it are downloaded, so replacing an audio
+  file's contents under the same name needs a new file name or a bump of
+  `AUDIO_CACHE`. A new worker takes over as soon as it has installed, so a
+  deploy reaches a returning visitor on the second page load after it.
 - The `add-android-app` branch is a superseded historical attempt (file://
   WebView + pre-generated audio). Don't copy patterns from it.
 - Android releases: pushing a `v*` tag builds a signed APK
