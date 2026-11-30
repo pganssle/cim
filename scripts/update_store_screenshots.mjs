@@ -179,6 +179,7 @@ async function capture_statistics(browser) {
         await page.locator("#stats-history-trigger").click();
         const history = page.locator("#stats-history-container.visible");
         await history.waitFor();
+        await page.locator("#stats-period-all").click();
         await history.evaluate((container) => {
             const dates = container.querySelectorAll(".stats-date");
             container.scrollTop = dates[3].offsetTop - dates[0].offsetTop;

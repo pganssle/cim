@@ -1075,43 +1075,196 @@ div.stats-history-container {
     max-height: 80dvh;
     max-width: 100vw; // Fallback
     max-width: 100dvw;
+    // The padding and border count towards max-width, or the modal would be
+    // wider than a phone screen.
+    box-sizing: border-box;
     overflow-y: auto;
     overflow-x: auto;
+    font-size: 1.25rem;
+    line-height: 1.4;
+
+    @media only screen and (max-width: 600px) {
+        font-size: 0.95rem;
+    }
 }
 
 div.stats-history-container.visible {
-    display: grid;
-    grid-template-columns: repeat(4, max-content);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+// Wide content (the confusion matrices) scrolls inside its own box instead
+// of stretching the modal.
+div.stats-history-container > div {
+    min-width: 0;
+    flex-shrink: 0;
+}
+
+div.stats-today {
+    font-weight: bold;
+    text-align: center;
+}
+
+div.stats-period-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     align-items: center;
-    column-gap: 2rem;
-    row-gap: 0.75rem;
+    gap: 0.5rem 1.5rem;
 }
 
-div.stats-history-container > div.stats-history-item {
+div.stats-period-kinds {
+    display: flex;
+}
+
+div.stats-period-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+div.stats-period-nav.hidden {
+    display: none;
+}
+
+span.stats-period-label {
+    min-width: 6em;
+    text-align: center;
+    white-space: nowrap;
+}
+
+button.stats-period-button {
+    padding: 0.2em 0.7em;
+    border: 1px solid currentColor;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85em;
+    cursor: pointer;
+}
+
+div.stats-period-kinds > button.stats-period-button + button.stats-period-button {
+    margin-left: -1px;
+}
+
+button.stats-period-button.selected {
+    background-color: rgb(128 128 128 / 0.4);
+    font-weight: bold;
+}
+
+button.stats-period-button:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+div.stats-period-summary {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    column-gap: 1rem;
+}
+
+div.stats-summary-value {
+    font-weight: bold;
+}
+
+div.stats-note {
+    font-size: 0.8em;
+    opacity: 0.8;
+}
+
+// Confusion matrix
+div.confusion-matrix-scroller {
+    overflow-x: auto;
+}
+
+table.confusion-matrix {
+    border-collapse: separate;
+    border-spacing: 2px;
+    font-size: 0.8em;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+
+    th, td {
+        min-width: 1.6em;
+        height: 1.6em;
+        padding: 0;
+        text-align: center;
+        font-weight: normal;
+    }
+
+    tbody td {
+        border-radius: 2px;
+        background-color: rgb(128 128 128 / 0.08);
+    }
+
+    tbody td.matrix-accuracy {
+        background-color: transparent;
+    }
+
+    div.matrix-swatch {
+        box-sizing: border-box;
+        width: 1.5em;
+        height: 1.5em;
+        margin: auto;
+        border: 1px solid currentColor;
+    }
+
+    td.matrix-diagonal {
+        background-color: rgb(128 128 128 / 0.2);
+    }
+
+    td.matrix-correct {
+        background-color: rgb(56 161 105 / 0.35);
+        font-weight: bold;
+    }
+
+    // --confusion-share is the fraction of the row's answers in this cell.
+    td.matrix-confused {
+        background-color: rgb(229 62 62 / calc(0.2 + 0.6 * var(--confusion-share, 0)));
+    }
+
+    .matrix-accuracy {
+        padding-left: 0.5em;
+        text-align: right;
+    }
+}
+
+// Session list
+div.stats-history-list {
+    display: grid;
+    grid-template-columns: max-content max-content minmax(min-content, 1fr) max-content max-content;
+    align-items: center;
+    column-gap: 1.5rem;
+    row-gap: 0.6rem;
+
+    @media only screen and (max-width: 600px) {
+        column-gap: 0.6rem;
+    }
+}
+
+div.stats-history-list > div.stats-history-item {
     display: contents;
+    cursor: pointer;
 }
 
-body.colorscheme-dark div.stats-history-container > div.stats-history-item > div.stats-color {
+body.colorscheme-dark div.stats-history-item > div.stats-color {
     border: 1px solid white;
 }
 
-body.colorscheme-light div.stats-history-container > div.stats-history-item > div.stats-color {
+body.colorscheme-light div.stats-history-item > div.stats-color {
     border: 1px solid black;
 }
 
 div.stats-history-item > div.stats-color {
     align-self: stretch;
-    min-width: 4dvw;
+    min-width: 1.5em;
+    min-height: 1.5em;
 }
 
 div.stats-history-item > div.stats-date {
-    display: flex;
-    justify-content: center;
-    align-items: center;
     white-space: nowrap;
-    @media only screen and (max-width: 1080px) {
-        font-size: 0.8em;
-    }
 }
 
 div.stats-history-item > div.session-stats {
@@ -1131,6 +1284,34 @@ div.stats-history-item > div.session-stats > div.sn-session-stats {
 div.stats-history-item > div.session-emoji {
     display: flex;
     align-items: center;
+}
+
+div.stats-history-item > button.stats-detail-toggle {
+    padding: 0.2em;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 0.8em;
+    cursor: pointer;
+}
+
+div.stats-history-item.expanded > button.stats-detail-toggle > i {
+    transform: rotate(180deg);
+}
+
+// A zero width keeps a wide matrix from stretching the grid columns; it
+// scrolls within the width the rows already have.
+div.stats-history-item > div.stats-history-detail {
+    display: none;
+    grid-column: 1 / -1;
+    width: 0;
+    min-width: 100%;
+    cursor: auto;
+}
+
+div.stats-history-item.expanded > div.stats-history-detail {
+    display: block;
 }
 
 .stats-container .close-button {

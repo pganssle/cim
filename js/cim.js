@@ -50,6 +50,10 @@ function get_current_timestamp() {
     return Date.now() / 1000;
 }
 
+function get_current_date() {
+    return new Date(get_current_timestamp() * 1000);
+}
+
 function _pad_number(value, padding) {
     return String(value).padStart(padding, '0');
 }
@@ -944,6 +948,10 @@ function get_current_target_number() {
     return target_number;
 }
 
+function is_completed_session(session) {
+    return session.identifications >= Math.min(get_current_target_number(), 25);
+}
+
 function get_current_session_history() {
     let full_history = get_session_history();
     const profile_id = get_current_profile()["id"];
@@ -1126,73 +1134,494 @@ function toggle_visibility(ibox_elem) {
     }
 }
 
-function clear_stats_history_modal() {
-    let modal = document.getElementById("stats-history-container");
-    while (modal.firstChild) {
-        modal.removeChild(modal.lastChild);
+// Weeks in the statistics view run Monday through Sunday, as in ISO 8601
+// (whose date format the view also uses); 0 would start them on Sunday.
+const _STATS_WEEK_START_DAY = 1;
+const _WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+let _STATS_PERIOD_KIND = "day";
+let _STATS_PERIOD_DATE = null;
+
+function add_days(date, days) {
+    // Calendar arithmetic rather than multiples of 24 hours, so that the
+    // result is still local midnight across a daylight saving change.
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function start_of_day(date) {
+    return add_days(date, 0);
+}
+
+function start_of_week(date) {
+    return add_days(date, -((date.getDay() - _STATS_WEEK_START_DAY + 7) % 7));
+}
+
+function get_stats_period(kind, date) {
+    // Periods are half-open intervals [start, end) in local time; "all" has
+    // no bounds.
+    if (kind === "all") {
+        return { kind: kind, start: null, end: null };
+    }
+
+    const start = (kind === "week") ? start_of_week(date) : start_of_day(date);
+    return { kind: kind, start: start, end: add_days(start, (kind === "week") ? 7 : 1) };
+}
+
+function count_or_zero(value) {
+    // Stored history goes back years and through several formats, so any
+    // tally read from it may be missing or malformed.
+    const number = Number(value);
+    return (Number.isFinite(number) && number > 0) ? number : 0;
+}
+
+function get_session_date(session) {
+    for (const timestamp of [session.start_time, session.updated_time]) {
+        if (Number.isFinite(timestamp) && timestamp > 0) {
+            return new Date(timestamp * 1000);
+        }
+    }
+
+    return null;
+}
+
+function is_in_stats_period(session, period) {
+    if (period.start === null) {
+        return true;
+    }
+
+    const date = get_session_date(session);
+    return date !== null && date >= period.start && date < period.end;
+}
+
+function get_stats_sessions() {
+    // All sessions with at least one identification for the current profile,
+    // most recent first. This only reads the stored history.
+    const profile_history = get_session_history()[STATE.current_profile];
+    let sessions = [];
+    if (profile_history !== null && typeof profile_history === "object") {
+        for (const chord_history of Object.values(profile_history)) {
+            if (!Array.isArray(chord_history)) {
+                continue;
+            }
+
+            for (const session of chord_history) {
+                if (session !== null && typeof session === "object" &&
+                    count_or_zero(session.identifications) > 0) {
+                    sessions.push(session);
+                }
+            }
+        }
+    }
+
+    // The session in progress is only sometimes in the history already.
+    const current = get_current_profile().stats;
+    if (current !== undefined && count_or_zero(current.identifications) > 0 &&
+        !sessions.some((session) => session === current ||
+            (session.start_time === current.start_time &&
+             session.current_chord === current.current_chord))) {
+        sessions.push(current);
+    }
+
+    sessions.sort((a, b) => count_or_zero(b.updated_time) - count_or_zero(a.updated_time));
+    return sessions;
+}
+
+function add_confusion_matrix(target, matrix) {
+    // Adds the counts in `matrix` (chord played → chord chosen → count) to
+    // `target`, returning how many identifications were added.
+    let added = 0;
+    if (matrix === null || typeof matrix !== "object") {
+        return added;
+    }
+
+    for (const [played, row] of Object.entries(matrix)) {
+        if (!Object.hasOwn(CHORDS_TONE, played) || row === null || typeof row !== "object") {
+            continue;
+        }
+
+        for (const [chosen, value] of Object.entries(row)) {
+            const count = count_or_zero(value);
+            if (!Object.hasOwn(CHORDS_TONE, chosen) || count === 0) {
+                continue;
+            }
+
+            if (target[played] === undefined) {
+                target[played] = {};
+            }
+            target[played][chosen] = (target[played][chosen] || 0) + count;
+            added += count;
+        }
+    }
+
+    return added;
+}
+
+function summarize_sessions(sessions) {
+    // Sessions at different levels have different chords available, so the
+    // merged matrix covers every chord that was available in any of them.
+    const chord_names = Object.keys(CHORDS_TONE);
+    let summary = {
+        sessions: sessions.length,
+        completed: 0,
+        days: 0,
+        correct: 0,
+        identifications: 0,
+        notes_correct: 0,
+        notes_identifications: 0,
+        matrix: {},
+        matrix_identifications: 0,
+        chords: [],
+    };
+    let top_level = -1;
+    let days = new Set();
+
+    for (const session of sessions) {
+        summary.correct += count_or_zero(session.correct);
+        summary.identifications += count_or_zero(session.identifications);
+        if (is_completed_session(session)) {
+            summary.completed++;
+        }
+
+        if (session.notes !== null && typeof session.notes === "object") {
+            summary.notes_correct += count_or_zero(session.notes.correct);
+            summary.notes_identifications += count_or_zero(session.notes.identifications);
+        }
+
+        const date = get_session_date(session);
+        if (date !== null) {
+            days.add(start_of_day(date).getTime());
+        }
+
+        summary.matrix_identifications += add_confusion_matrix(
+            summary.matrix, session.confusion_matrix);
+        top_level = Math.max(top_level, chord_names.indexOf(session.current_chord));
+    }
+
+    let seen = new Set(Object.keys(summary.matrix));
+    for (const row of Object.values(summary.matrix)) {
+        for (const chosen of Object.keys(row)) {
+            seen.add(chosen);
+        }
+    }
+
+    summary.days = days.size;
+    summary.chords = chord_names.filter((chord, i) => i <= top_level || seen.has(chord));
+    return summary;
+}
+
+function format_tally(correct, identifications) {
+    return correct + " / " + identifications + " (" +
+        calculate_percentage(correct, identifications).toFixed(1) + "%)";
+}
+
+function format_session_count(count) {
+    return count + ((count === 1) ? " session" : " sessions");
+}
+
+function format_stats_period_label(period, now) {
+    if (period.kind === "all") {
+        return "All time";
+    }
+
+    const current = get_stats_period(period.kind, now);
+    const previous = get_stats_period(period.kind, add_days(current.start, -1));
+    if (period.kind === "day") {
+        if (period.start.getTime() === current.start.getTime()) {
+            return "Today";
+        } else if (period.start.getTime() === previous.start.getTime()) {
+            return "Yesterday";
+        }
+        return _WEEKDAY_NAMES[period.start.getDay()] + " " + format_date(period.start);
+    }
+
+    if (period.start.getTime() === current.start.getTime()) {
+        return "This week";
+    } else if (period.start.getTime() === previous.start.getTime()) {
+        return "Last week";
+    }
+    return format_date(period.start) + " – " + format_date(add_days(period.end, -1));
+}
+
+function get_adjacent_stats_period(sessions, period, direction, now) {
+    // The nearest period in the given direction that has any sessions, so
+    // that stepping skips over stretches with no practice. Stepping forward
+    // always ends at the current period, even when that is empty.
+    if (period.kind === "all") {
+        return null;
+    }
+
+    let nearest = null;
+    for (const session of sessions) {
+        const date = get_session_date(session);
+        if (date === null) {
+            continue;
+        }
+
+        if (direction < 0 && date < period.start && (nearest === null || date > nearest)) {
+            nearest = date;
+        } else if (direction > 0 && date >= period.end && (nearest === null || date < nearest)) {
+            nearest = date;
+        }
+    }
+
+    if (nearest !== null) {
+        return get_stats_period(period.kind, nearest);
+    }
+
+    const current = get_stats_period(period.kind, now);
+    if (direction > 0 && current.start > period.start) {
+        return current;
+    }
+
+    return null;
+}
+
+function create_stats_element(tag, class_name, text) {
+    let elem = document.createElement(tag);
+    if (class_name) {
+        elem.className = class_name;
+    }
+    if (text !== undefined) {
+        elem.textContent = text;
+    }
+    return elem;
+}
+
+function create_chord_swatch(chord) {
+    let swatch = create_stats_element("div", "matrix-swatch " + chord);
+    swatch.title = CHORD_DISPLAY_NAMES[chord];
+    swatch.setAttribute("role", "img");
+    swatch.setAttribute("aria-label", CHORD_DISPLAY_NAMES[chord]);
+    return swatch;
+}
+
+function create_confusion_matrix(summary) {
+    // Rows are the chord that was played, columns the chord that was chosen.
+    let container = create_stats_element("div", "confusion-matrix-container");
+    if (summary.matrix_identifications === 0) {
+        container.appendChild(create_stats_element("div", "stats-note",
+            "No record of which chords were chosen."));
+        return container;
+    }
+
+    let scroller = create_stats_element("div", "confusion-matrix-scroller");
+    let table = create_stats_element("table", "confusion-matrix");
+    table.setAttribute("aria-label", "Chord chosen (columns) for each chord played (rows)");
+
+    let head_row = document.createElement("tr");
+    head_row.appendChild(document.createElement("td"));
+    for (const chord of summary.chords) {
+        let cell = document.createElement("th");
+        cell.scope = "col";
+        cell.dataset.chosen = chord;
+        cell.appendChild(create_chord_swatch(chord));
+        head_row.appendChild(cell);
+    }
+    let accuracy_head = create_stats_element("th", "matrix-accuracy", "%");
+    accuracy_head.scope = "col";
+    accuracy_head.title = "Percent correct";
+    head_row.appendChild(accuracy_head);
+    let head = document.createElement("thead");
+    head.appendChild(head_row);
+    table.appendChild(head);
+
+    let body = document.createElement("tbody");
+    for (const played of summary.chords) {
+        const counts = summary.matrix[played] || {};
+        const total = summary.chords.reduce((acc, chord) => acc + (counts[chord] || 0), 0);
+
+        let row = document.createElement("tr");
+        row.dataset.played = played;
+        let row_head = document.createElement("th");
+        row_head.scope = "row";
+        row_head.appendChild(create_chord_swatch(played));
+        row.appendChild(row_head);
+
+        for (const chosen of summary.chords) {
+            const count = counts[chosen] || 0;
+            let cell = document.createElement("td");
+            cell.dataset.chosen = chosen;
+            if (count > 0) {
+                cell.textContent = count;
+                cell.title = CHORD_DISPLAY_NAMES[played] + " played, " +
+                    CHORD_DISPLAY_NAMES[chosen] + " chosen: " + count;
+                if (played === chosen) {
+                    cell.classList.add("matrix-correct");
+                } else {
+                    cell.classList.add("matrix-confused");
+                    cell.style.setProperty("--confusion-share", (count / total).toFixed(3));
+                }
+            } else if (played === chosen) {
+                cell.classList.add("matrix-diagonal");
+            }
+            row.appendChild(cell);
+        }
+
+        row.appendChild(create_stats_element("td", "matrix-accuracy",
+            (total > 0) ? Math.round(100 * (counts[played] || 0) / total) : "–"));
+        body.appendChild(row);
+    }
+    table.appendChild(body);
+    scroller.appendChild(table);
+    container.appendChild(scroller);
+    container.appendChild(create_stats_element("div", "stats-note",
+        "Rows: chord played. Columns: chord chosen."));
+
+    if (summary.matrix_identifications < summary.identifications) {
+        container.appendChild(create_stats_element("div", "stats-note",
+            "Covers " + summary.matrix_identifications + " of " + summary.identifications +
+            " answers; the rest have no record of which chord was chosen."));
+    }
+
+    return container;
+}
+
+function toggle_session_detail(item, session) {
+    // The matrix for a session is only built the first time it is opened;
+    // "all time" can list thousands of sessions.
+    let detail = item.querySelector(".stats-history-detail");
+    if (detail === null) {
+        detail = create_stats_element("div", "stats-history-detail");
+        detail.appendChild(create_confusion_matrix(summarize_sessions([session])));
+        item.appendChild(detail);
+    }
+
+    const expanded = item.classList.toggle("expanded");
+    item.querySelector(".stats-detail-toggle").setAttribute("aria-expanded", expanded);
+}
+
+function create_session_history_item(session) {
+    const correct = count_or_zero(session.correct);
+    const identifications = count_or_zero(session.identifications);
+    const percentage = calculate_percentage(correct, identifications);
+    const date = get_session_date(session);
+
+    let div = create_stats_element("div", "stats-history-item");
+
+    let color = create_stats_element("div", "stats-color");
+    if (Object.hasOwn(CHORDS_TONE, session.current_chord)) {
+        color.classList.add(session.current_chord);
+        color.title = "Level: " + CHORD_DISPLAY_NAMES[session.current_chord];
+    }
+    div.appendChild(color);
+
+    div.appendChild(create_stats_element("div", "stats-date",
+        (date !== null) ? format_datetime(date, false) : "Unknown date"));
+
+    let stats = create_stats_element("div", "session-stats");
+    stats.appendChild(create_stats_element("div", "", format_tally(correct, identifications)));
+    if (session.notes && count_or_zero(session.notes.identifications) > 0) {
+        stats.appendChild(create_stats_element("div", "sn-session-stats",
+            "♪ " + format_tally(count_or_zero(session.notes.correct),
+                                count_or_zero(session.notes.identifications))));
+    }
+    div.appendChild(stats);
+
+    div.appendChild(create_stats_element("div", "session-emoji",
+        get_cat_emoji(calculate_neutral_level(percentage))));
+
+    let toggle = create_stats_element("button", "stats-detail-toggle");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", "Show which chords were confused");
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.appendChild(create_stats_element("i", "fa fa-chevron-down"));
+    div.appendChild(toggle);
+
+    // Clicking anywhere on the row toggles the detail; the button is there
+    // for keyboards and screen readers, and its clicks bubble up to here.
+    div.onclick = function(event) {
+        if (event.target.closest(".stats-history-detail") === null) {
+            toggle_session_detail(div, session);
+        }
+    };
+
+    return div;
+}
+
+function populate_stats_summary(summary) {
+    let summary_elem = document.getElementById("stats-period-summary");
+    summary_elem.replaceChildren();
+
+    function add_row(label, value, class_name) {
+        summary_elem.appendChild(create_stats_element("div", "stats-summary-label", label));
+        summary_elem.appendChild(
+            create_stats_element("div", "stats-summary-value " + class_name, value));
+    }
+
+    let sessions_text = String(summary.sessions);
+    if (summary.sessions > 0) {
+        sessions_text += " (" + summary.completed + " completed)";
+    }
+    if (summary.days > 1) {
+        sessions_text += " on " + summary.days + " days";
+    }
+    add_row("Sessions", sessions_text, "stats-summary-sessions");
+
+    if (summary.identifications > 0) {
+        add_row("Chords", format_tally(summary.correct, summary.identifications),
+            "stats-summary-chords");
+    }
+    if (summary.notes_identifications > 0) {
+        add_row("♪ Notes", format_tally(summary.notes_correct, summary.notes_identifications),
+            "stats-summary-notes");
     }
 }
 
 function populate_stats_history_modal() {
-    clear_stats_history_modal();
-    let array = Object.values(get_session_history()[STATE.current_profile]).flat();
-    array.sort((a, b) => b.updated_time - a.updated_time);
+    const now = get_current_date();
+    if (_STATS_PERIOD_DATE === null) {
+        _STATS_PERIOD_DATE = now;
+    }
 
-    let stats_container = document.getElementById("stats-history-container");
+    const sessions = get_stats_sessions();
+    const period = get_stats_period(_STATS_PERIOD_KIND, _STATS_PERIOD_DATE);
+    const period_sessions = sessions.filter((session) => is_in_stats_period(session, period));
+    const summary = summarize_sessions(period_sessions);
 
-    for (const session of array) {
-        const correct = session.correct;
-        const identifications = session.identifications;
-        const percentage = calculate_percentage(correct, identifications);
-        const emoji = get_cat_emoji(calculate_neutral_level(percentage));
+    const today = get_stats_period("day", now);
+    const completed_today = sessions.filter(
+        (session) => is_in_stats_period(session, today) && is_completed_session(session)).length;
+    document.getElementById("stats-today").textContent =
+        "Today: " + format_session_count(completed_today) + " completed";
 
-        if (identifications === 0) {
-            continue;
-        }
+    for (const kind of ["day", "week", "all"]) {
+        let button = document.getElementById("stats-period-" + kind);
+        button.classList.toggle("selected", kind === period.kind);
+        button.setAttribute("aria-pressed", kind === period.kind);
+    }
 
-        const date = new Date(session.start_time * 1000);
+    document.getElementById("stats-period-nav").classList.toggle("hidden", period.kind === "all");
+    document.getElementById("stats-period-label").textContent =
+        format_stats_period_label(period, now);
+    document.getElementById("stats-period-previous").disabled =
+        get_adjacent_stats_period(sessions, period, -1, now) === null;
+    document.getElementById("stats-period-next").disabled =
+        get_adjacent_stats_period(sessions, period, 1, now) === null;
 
-        let div = document.createElement("div");
-        div.classList.add("stats-history-item");
+    populate_stats_summary(summary);
 
-        let color = document.createElement("div");
-        color.classList.add(session["current_chord"]);
-        color.classList.add("stats-color");
-        div.appendChild(color);
+    let matrix_elem = document.getElementById("stats-period-matrix");
+    matrix_elem.replaceChildren();
+    if (summary.identifications > 0) {
+        matrix_elem.appendChild(create_confusion_matrix(summary));
+    }
 
-        let date_elem = document.createElement("div");
-        date_elem.classList.add("stats-date");
-        date_elem.innerText = format_datetime(date, false);
-        div.appendChild(date_elem);
+    let list_elem = document.getElementById("stats-history-list");
+    list_elem.replaceChildren(...period_sessions.map(create_session_history_item));
+}
 
-        let stats = document.createElement("div");
-        stats.classList.add("session-stats");
+function set_stats_period_kind(kind) {
+    _STATS_PERIOD_KIND = kind;
+    populate_stats_history_modal();
+}
 
-        let chord_stats_text = document.createElement("div");
-        chord_stats_text.innerText = correct + " / " + identifications + " (" +
-            percentage.toFixed(1) + "%)";
-        stats.appendChild(chord_stats_text);
-
-        if (session.notes && session.notes.identifications > 0) {
-            const notes_correct = session.notes.correct;
-            const notes_identifications = session.notes.identifications;
-            const notes_percentage = calculate_percentage(notes_correct, notes_identifications);
-
-            let note_stats = document.createElement("div");
-            note_stats.classList.add("sn-session-stats");
-            note_stats.innerText = "♪ " + notes_correct + " / " + notes_identifications +
-                " (" + notes_percentage.toFixed(1) + "%)";
-            stats.appendChild(note_stats);
-        }
-
-        div.appendChild(stats);
-
-        let emoji_elem = document.createElement("div");
-        emoji_elem.classList.add("session-emoji");
-        emoji_elem.innerText = emoji;
-        div.appendChild(emoji_elem);
-
-        stats_container.appendChild(div);
+function step_stats_period(direction) {
+    const period = get_stats_period(_STATS_PERIOD_KIND, _STATS_PERIOD_DATE);
+    const adjacent = get_adjacent_stats_period(
+        get_stats_sessions(), period, direction, get_current_date());
+    if (adjacent !== null) {
+        _STATS_PERIOD_DATE = adjacent.start;
+        populate_stats_history_modal();
     }
 }
 
@@ -1738,6 +2167,7 @@ function scroll_to_changelog() {
 }
 
 function toggle_stats_history_visibility() {
+    _STATS_PERIOD_DATE = get_current_date();
     populate_stats_history_modal();
     toggle_visibility(document.getElementById("stats-history-container"));
 }
@@ -2688,7 +3118,7 @@ function get_current_coefficients() {
     // most recent session taken to completion.
     if (unfiltered_session_history.length > 1) {
         current_time = Math.max(...unfiltered_session_history.map(
-        (x) => (x.identifications >= Math.min(get_current_target_number(), 25)) ? x.start_time : 0));
+        (x) => is_completed_session(x) ? x.start_time : 0));
     }
 
     const recent_confusion_matrices = unfiltered_session_history

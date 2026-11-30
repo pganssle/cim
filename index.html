@@ -45,6 +45,13 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
         {%- endfor -%}
         };
 
+        const CHORD_DISPLAY_NAMES = {
+        {%- for color in site.data.chords -%}
+            "{{ color.name }}": "{{ color.display }} ({{ color.chord }})",
+
+        {%- endfor -%}
+        };
+
         const UNSORTED_AUDIO_FILES = [
         {%- for file in site.static_files -%}
             {%- if file.extname == ".mp3" and file.path contains "/static_files/chords" -%}
@@ -363,7 +370,33 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
 </div>
 
 <!-- Statistics -->
-<div class="infobox stats-history-container" id="stats-history-container"></div>
+<div class="infobox stats-history-container" id="stats-history-container">
+    <div class="stats-today" id="stats-today"></div>
+    <div class="stats-period-controls">
+        <div class="stats-period-kinds" role="group" aria-label="Statistics period">
+            <button type="button" class="stats-period-button" id="stats-period-day"
+                    onclick="set_stats_period_kind('day')">Day</button>
+            <button type="button" class="stats-period-button" id="stats-period-week"
+                    onclick="set_stats_period_kind('week')">Week</button>
+            <button type="button" class="stats-period-button" id="stats-period-all"
+                    onclick="set_stats_period_kind('all')">All time</button>
+        </div>
+        <div class="stats-period-nav" id="stats-period-nav">
+            <button type="button" class="stats-period-button" id="stats-period-previous"
+                    aria-label="Earlier" onclick="step_stats_period(-1)">
+                <i class="fa fa-chevron-left"></i>
+            </button>
+            <span class="stats-period-label" id="stats-period-label" aria-live="polite"></span>
+            <button type="button" class="stats-period-button" id="stats-period-next"
+                    aria-label="Later" onclick="step_stats_period(1)">
+                <i class="fa fa-chevron-right"></i>
+            </button>
+        </div>
+    </div>
+    <div class="stats-period-summary" id="stats-period-summary"></div>
+    <div class="stats-period-matrix" id="stats-period-matrix"></div>
+    <div class="stats-history-list" id="stats-history-list"></div>
+</div>
 
 <!-- "Add profile" / "Profile settings" dialog -->
 <div class="profile-info-container" id="profile-info-container">
