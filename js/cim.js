@@ -179,6 +179,26 @@ const SESSION_TIMEOUT_TIME_SECONDS = 60 * 30;
 
 let STATE = null;
 
+// The level and the running session of the trainer. Everything that reads or
+// replaces them goes through these accessors rather than through `STATE` and
+// the profile directly.
+function get_current_level() {
+    return STATE.current_chord;
+}
+
+function set_current_level(level) {
+    STATE.current_chord = level;
+    get_current_profile().current_chord = level;
+}
+
+function get_current_stats() {
+    return get_current_profile().stats;
+}
+
+function set_current_stats(stats) {
+    get_current_profile().stats = stats;
+}
+
 function get_color_index(color) {
     return Object.keys(CHORDS_TONE).findIndex((x) => x === color);
 }
@@ -197,7 +217,7 @@ function use_legacy(color) {
 }
 
 function get_selected_colors() {
-    const chord_idx = get_color_index(STATE.current_chord);
+    const chord_idx = get_color_index(get_current_level());
     if (_COLORS === null) {
         _COLORS = Object.keys(CHORDS_TONE).slice(0, chord_idx + 1);
     }
@@ -351,7 +371,7 @@ function select_new_color() {
 }
 
 function update_start_time_if_needed() {
-    let stats = get_current_profile().stats;
+    let stats = get_current_stats();
     if (stats.identifications == 0) {
         stats.start_time = get_current_timestamp();
     }
@@ -359,7 +379,7 @@ function update_start_time_if_needed() {
 
 function update_stats(correct_color, chosen_color) {
     const correct = correct_color === chosen_color;
-    let stats = get_current_profile().stats;
+    let stats = get_current_stats();
     stats.identifications++;
     if (correct) {
         stats.correct++;
@@ -445,7 +465,7 @@ function calculate_percentage(correct, identifications) {
         throw "Must specify both correct and identifications or neither.";
     }
     if (correct === undefined) {
-        let stats = get_current_profile().stats;
+        let stats = get_current_stats();
 
         correct = stats.correct;
         identifications = stats.identifications;
@@ -462,7 +482,7 @@ function calculate_percentage(correct, identifications) {
 function update_stats_display() {
     let container_elem = document.getElementById("stats-container");
 
-    const stats = get_current_profile().stats;
+    const stats = get_current_stats();
     normalize_stats_object(stats);
 
     // Update chord stats
@@ -557,7 +577,7 @@ function select_flag(elem) {
     _SELECTED_ELEM = elem;
 
     if (get_current_profile().persist_reaction_face &&
-        get_current_profile().stats.identifications < get_current_target_number()) {
+        get_current_stats().identifications < get_current_target_number()) {
         _PERSIST_REACTION_FACE_ENABLED = true;
     } else {
         setTimeout(function() {
@@ -808,7 +828,7 @@ function retrieve_saved_stats() {
     if (current_history !== undefined && current_history.length > 0) {
         const last_session = current_history[current_history.length - 1];
         if (!last_session.done) {
-            get_current_profile().stats = current_history.pop();
+            set_current_stats(current_history.pop());
             if (!is_recent(last_session.updated_time)) {
                 reset_stats(true);
             }
@@ -861,19 +881,17 @@ function is_black_chord(chord) {
 function change_selector(to) {
     let chord_selector = document.getElementById("chord-selector");
 
-    console.log("Changing current chord from " + STATE.current_chord +
+    console.log("Changing current chord from " + get_current_level() +
         " to " + chord_selector.value);
     if (to !== undefined) {
         chord_selector.value = to;
     }
 
     const current_profile = get_current_profile();
-    if (STATE.current_chord !== chord_selector.value) {
+    if (get_current_level() !== chord_selector.value) {
         reset_stats(false);
-        STATE.current_chord = chord_selector.value;
-
-        current_profile.current_chord = chord_selector.value;
-        current_profile.stats.current_chord = current_profile.current_chord;
+        set_current_level(chord_selector.value);
+        get_current_stats().current_chord = chord_selector.value;
 
         retrieve_saved_stats();
     }
@@ -900,8 +918,8 @@ function reset_local_storage() {
 }
 
 function reset_stats(done = true) {
-    get_current_profile().stats["done"] = done;
-    if (!done || (get_current_profile().stats.identifications > 0)) {
+    get_current_stats()["done"] = done;
+    if (!done || (get_current_stats().identifications > 0)) {
         save_session_history();
     }
     if (_PERSIST_REACTION_FACE_ENABLED && done) {
@@ -909,7 +927,7 @@ function reset_stats(done = true) {
         _PERSIST_REACTION_FACE_ENABLED = false;
         _EMOJI_LOCK = false;
     }
-    get_current_profile().stats = new_stats();
+    set_current_stats(new_stats());
     _CURRENT_COEFFICIENTS = null; // Trigger re-calculation of weights.
     save_state();
     update_stats_display();
@@ -953,10 +971,11 @@ function get_current_session_history() {
         full_history[profile_id] = histories;
     }
 
-    let history = histories[STATE.current_chord];
+    const level = get_current_level();
+    let history = histories[level];
     if (history === undefined) {
         history = [];
-        histories[STATE.current_chord] = history;
+        histories[level] = history;
     }
 
     return history;
@@ -966,7 +985,7 @@ function pop_latest_session_history() {
     get_current_session_history();
     const profile_id = get_current_profile()["id"];
 
-    return get_session_history()[profile_id][STATE.current_chord].pop();
+    return get_session_history()[profile_id][get_current_level()].pop();
 }
 
 function save_session_history() {
@@ -978,17 +997,17 @@ function save_session_history() {
         current_session_history = {};
     }
 
-    const chord = STATE.current_chord;
+    const chord = get_current_level();
     let chord_history = current_session_history[chord]
     if (chord_history === undefined) {
         chord_history = [];
         current_session_history[chord] = chord_history;
     }
 
-    const current_stats = get_current_profile().stats;
+    const current_stats = get_current_stats();
     const last_session = chord_history[chord_history.length - 1];
     if (last_session === undefined || (current_stats.start_time !== last_session.start_time)) {
-        chord_history.push(get_current_profile().stats);
+        chord_history.push(current_stats);
     }
 
     session_history[profile_id] = current_session_history;
@@ -2844,7 +2863,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
     const profile = get_current_profile();
 
-    let stats = profile.stats;
+    let stats = get_current_stats();
     if (stats !== undefined && stats.updated_time !== undefined) {
         if (!is_recent(stats.updated_time)) {
             reset_stats();
