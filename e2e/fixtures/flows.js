@@ -1,6 +1,6 @@
 // Helpers for driving multi-step user flows.
 import { expect } from "@playwright/test";
-import { play_and_wait } from "./audio.js";
+import { play_and_wait, wait_for_chord_played } from "./audio.js";
 
 // Plays and answers `rounds` rounds in a row, each one correctly or
 // incorrectly, advancing with the next button between rounds. Assumes a
@@ -12,7 +12,7 @@ export async function answer_rounds(page, rounds, correct) {
             await play_and_wait(page);
         } else {
             await page.locator("#next-chord").click();
-            await page.waitForFunction("_AUDIO_PLAYED === true", null, { timeout: 15000 });
+            await wait_for_chord_played(page);
         }
 
         let color = await page.evaluate("_CORRECT_COLOR");

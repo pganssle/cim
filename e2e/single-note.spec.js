@@ -1,4 +1,6 @@
-import { test, expect, goto_app, play_and_wait, audio_starts } from "./fixtures/audio.js";
+import {
+    test, expect, goto_app, play_and_wait, wait_for_note_played, pause_clock, audio_starts,
+} from "./fixtures/audio.js";
 import { add_profile } from "./fixtures/flows.js";
 
 // Creates and switches to a profile whose single note trainer fires after
@@ -24,8 +26,7 @@ async function guess_correct_flag(page) {
 async function open_single_note_trainer(page) {
     await guess_correct_flag(page);
     await expect(page.locator("#single-note-trainer")).toHaveClass(/visible/);
-    // The trainer plays the note to identify automatically after 500 ms.
-    await page.waitForFunction("_NOTE_AUDIO_PLAYED === true", null, { timeout: 15000 });
+    await wait_for_note_played(page);
 }
 
 test.describe("Single note trainer", () => {
@@ -67,6 +68,45 @@ test.describe("Single note trainer", () => {
         await page.locator("#sn-note-done-button").click();
         await expect(page.locator("#single-note-trainer")).not.toHaveClass(/visible/);
         await expect(page.locator("#next-chord")).not.toHaveClass(/deactivated/);
+    });
+
+    test("a note can only be chosen once it has mostly played", async ({ page }) => {
+        await goto_app(page);
+        await add_always_notes_profile(page);
+        await pause_clock(page);
+        await guess_correct_flag(page);
+        await expect(page.locator("#single-note-trainer")).toHaveClass(/visible/);
+
+        const { correct_note, duration } = await page.evaluate(() => ({
+            correct_note: _CORRECT_NOTE,
+            duration: _CURRENT_NOTE_AUDIO[1],
+        }));
+        const note = page.locator(`#single-note-selector-container [data-note="${correct_note}"]`);
+        const done_button = page.locator("#sn-note-done-button");
+        const expect_locked = async () => {
+            await note.click();
+            await expect(note).not.toHaveClass(/note-correct/);
+            await expect(done_button).toHaveClass(/deactivated/);
+        };
+
+        // The trainer waits 500 ms before playing the note.
+        await expect_locked();
+        const starts_before_note = await audio_starts(page);
+        await page.clock.runFor(500);
+        await expect.poll(() => audio_starts(page)).toBeGreaterThan(starts_before_note);
+
+        // Choices unlock 80% of the way through the note.
+        await expect_locked();
+        await page.clock.runFor(duration * 800 - 100);
+        await expect_locked();
+        await page.clock.runFor(200);
+
+        // Replaying an unlocked note must not lock the choices again.
+        await page.locator("#sn-play-again-button").click();
+        await note.click();
+        await expect(note).toHaveClass(/note-correct/);
+        await expect(page.locator("#note-stats-correct")).toHaveText("1");
+        await expect(done_button).not.toHaveClass(/deactivated/);
     });
 
     test("a wrong note is marked and the correct one revealed", async ({ page }) => {

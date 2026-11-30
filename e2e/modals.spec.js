@@ -1,4 +1,4 @@
-import { test, expect, goto_app } from "./fixtures/audio.js";
+import { test, expect, goto_app, wait_for_note_played } from "./fixtures/audio.js";
 import { answer_rounds, add_profile } from "./fixtures/flows.js";
 import { expect_no_red_dot, expect_red_dot } from "./fixtures/visual.js";
 
@@ -171,7 +171,7 @@ test.describe("Stats history", () => {
         // One correct chord answer followed by a correct note answer.
         await answer_rounds(page, 1, true);
         await expect(page.locator("#single-note-trainer")).toHaveClass(/visible/);
-        await page.waitForFunction("_NOTE_AUDIO_PLAYED === true", null, { timeout: 15000 });
+        await wait_for_note_played(page);
         const correct_note = await page.evaluate("_CORRECT_NOTE");
         await page.locator(`#single-note-selector-container [data-note="${correct_note}"]`).click();
         await page.locator("#sn-note-done-button").click();

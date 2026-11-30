@@ -1,4 +1,6 @@
-import { test, expect, goto_app, play_and_wait, audio_starts } from "./fixtures/audio.js";
+import {
+    test, expect, goto_app, play_and_wait, pause_clock, audio_starts,
+} from "./fixtures/audio.js";
 import { answer_rounds, add_profile } from "./fixtures/flows.js";
 
 test.describe("Answering flow", () => {
@@ -35,6 +37,52 @@ test.describe("Answering flow", () => {
         // the single note trainer must not appear at a white-chord level.
         await expect(page.locator("#single-note-trainer")).not.toHaveClass(/visible/);
         await expect(page.locator("#next-chord")).not.toHaveClass(/deactivated/);
+    });
+
+    test("an answer is only accepted once the chord has mostly played", async ({ page }) => {
+        await goto_app(page);
+        await pause_clock(page);
+
+        const flag_for = async () => {
+            const color = await page.evaluate("_CORRECT_COLOR");
+            return page.locator(`#${color}-flag .flag`);
+        };
+        const expect_locked = async (flag) => {
+            await flag.click();
+            await expect(flag).not.toHaveClass(/flag-correct/);
+            await expect(page.locator("#stats-total")).toHaveText("0");
+        };
+        // Clicks play and waits for the chord to actually start, which is
+        // when the unlock timer is armed; returns the chord's duration (s).
+        const play = async () => {
+            const starts_before = await audio_starts(page);
+            await page.locator("#play-button").click();
+            await expect.poll(() => audio_starts(page), { timeout: 15000 })
+                .toBeGreaterThan(starts_before);
+            return page.evaluate("_CURRENT_AUDIO[1]");
+        };
+
+        // Moving to a new chord before the first one unlocks: the first
+        // chord's timer must not unlock the new, still unplayed chord.
+        await play();
+        await expect_locked(await flag_for());
+        await page.locator("#reset-button").click();
+        await page.clock.runFor(3000);
+        await expect_locked(await flag_for());
+
+        // Answers unlock 80% of the way through the chord.
+        const duration = await play();
+        const flag = await flag_for();
+        await expect_locked(flag);
+        await page.clock.runFor(duration * 800 - 100);
+        await expect_locked(flag);
+        await page.clock.runFor(200);
+
+        // Replaying an unlocked chord must not lock the flags again.
+        await play();
+        await flag.click();
+        await expect(flag).toHaveClass(/flag-correct/);
+        await expect(page.locator("#stats-total")).toHaveText("1");
     });
 
     test("the next button starts a new round", async ({ page }) => {

@@ -111,6 +111,12 @@ export const test = base.extend({
         const page_errors = [];
         page.on("pageerror", (error) => page_errors.push(error));
         await page.addInitScript(install_audio_probe);
+        // Answers unlock on a timer of up to 2 s per sound. With the page's
+        // timers under Playwright's control, tests can skip that wait (see
+        // wait_for_chord_played) or step through it (see pause_clock). Time
+        // still passes normally unless a test says otherwise. Tone.js is
+        // unaffected: it schedules against the AudioContext clock.
+        await page.clock.install();
         await use(page);
         expect(page_errors, "uncaught exceptions on the page").toEqual([]);
     },
@@ -123,13 +129,41 @@ export async function goto_app(page) {
     await expect(page.locator("#play-button")).not.toHaveClass(/deactivated/);
 }
 
-// Clicks play and waits until the app considers the audio played, which is
-// when flag selection unlocks. _AUDIO_PLAYED flips duration * 0.8 (up to
-// 2 s) after the click, and the first playback also waits for the piano
-// samples to download, hence the generous timeout.
+// Skips the page clock ahead until `expression` is true. The unlock timers
+// are only armed once the sound starts, which for the first playback is
+// after the piano samples have downloaded, so a single jump is not enough;
+// hence the polling and the generous timeout.
+async function fast_forward_until(page, expression) {
+    await expect.poll(async () => {
+        await page.clock.fastForward(1000);
+        return page.evaluate(expression);
+    }, { intervals: [100], timeout: 15000 }).toBe(true);
+}
+
+// Waits until the app considers the chord played, which is when flag
+// selection unlocks (most of the way through the sound), without sitting
+// through the sound in real time.
+export async function wait_for_chord_played(page) {
+    await fast_forward_until(page, "_AUDIO_PLAYED === true");
+}
+
+// The same for the single note trainer's note, including the 500 ms pause
+// before the trainer plays it.
+export async function wait_for_note_played(page) {
+    await fast_forward_until(page, "_NOTE_AUDIO_PLAYED === true");
+}
+
 export async function play_and_wait(page) {
     await page.locator("#play-button").click();
-    await page.waitForFunction("_AUDIO_PLAYED === true", null, { timeout: 15000 });
+    await wait_for_chord_played(page);
+}
+
+// Stops the page's timers; from here on they only fire when the test calls
+// page.clock.runFor(). This makes "the answer is still locked" checks
+// independent of how slowly the test itself runs. pauseAt() refuses to go
+// back in time, so the pause point is a second ahead of the page's clock.
+export async function pause_clock(page) {
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
 }
 
 // The number of actual sound sources scheduled so far. The piano samples

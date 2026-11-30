@@ -117,6 +117,10 @@ let _PROFILE_CONTAINER = null;
 let _INFOBOX_TRIGGERS = [];
 let _AUDIO_PLAYED = false;
 let _NOTE_AUDIO_PLAYED = false;
+// Incremented for each new chord / note question, so that a timer or audio
+// callback belonging to an earlier question cannot unlock the current one.
+let _AUDIO_ROUND = 0;
+let _NOTE_AUDIO_ROUND = 0;
 let _EMOJI_LOCK = false;
 let _TRAINER_PRELOADED = false;
 let _TONE_STARTED = false;
@@ -280,7 +284,9 @@ function audio_file_elem(audio_file) {
         audio_file.elem.controls = true;
         audio_file.elem.src = "static_files/chords/" + audio_file.filename;
         audio_file.elem.onended = () => {
-            _AUDIO_PLAYED = true;
+            if (_CURRENT_AUDIO !== null && _CURRENT_AUDIO[0] === audio_file.elem) {
+                _AUDIO_PLAYED = true;
+            }
         };
     }
 
@@ -631,24 +637,34 @@ function single_note_done(next) {
     }
 }
 
-function set_played_after(delay) {
+// Answers are accepted once this fraction of the sound has played.
+const ANSWER_UNLOCK_FRACTION = 0.8;
+
+// `duration` is in seconds; `round` is the value of _AUDIO_ROUND when the
+// sound was requested.
+function set_played_after(duration, round) {
     setTimeout(() => {
-        _AUDIO_PLAYED = true;
+        if (round === _AUDIO_ROUND) {
+            _AUDIO_PLAYED = true;
+        }
     },
-    delay
+    duration * ANSWER_UNLOCK_FRACTION * 1000
     );
 }
 
-function set_note_played_after(delay) {
+function set_note_played_after(duration, round) {
     setTimeout(() => {
-        _NOTE_AUDIO_PLAYED = true;
+        if (round === _NOTE_AUDIO_ROUND) {
+            _NOTE_AUDIO_PLAYED = true;
+        }
     },
-    delay
+    duration * ANSWER_UNLOCK_FRACTION * 1000
     );
 }
 
-// Standard Normal variate using Box-Muller transform.
-function play_chord_tone(chord_or_notes, duration) {
+// `on_start`, if given, is called when the sound is triggered, which is
+// later than this call if the samples are still downloading.
+function play_chord_tone(chord_or_notes, duration, on_start=null) {
     let chord;
     if (CHORDS_TONE.hasOwnProperty(chord_or_notes)) {
         chord = CHORDS_TONE[chord_or_notes];
@@ -661,6 +677,9 @@ function play_chord_tone(chord_or_notes, duration) {
     }
     Tone.loaded().then(() => {
         get_sampler(STATE.current_instrument).triggerAttackRelease(chord, duration);
+        if (on_start !== null) {
+            on_start();
+        }
     });
 }
 
@@ -675,15 +694,15 @@ function play_audio() {
         // If the duration is not known, default to a relatively low value.
         duration = 0.8;
     }
-    set_played_after(duration * 0.8);
-    play_chord(chord, duration);
+    const round = _AUDIO_ROUND;
+    play_chord(chord, duration, () => set_played_after(duration, round));
 }
 
 function play_single_note_audio() {
     let [note, duration] = _CURRENT_NOTE_AUDIO;
 
-    set_note_played_after(duration * 0.8);
-    play_chord_tone([note], duration);
+    const round = _NOTE_AUDIO_ROUND;
+    play_chord_tone([note], duration, () => set_note_played_after(duration, round));
 }
 
 function play_chord_files(color) {
@@ -692,13 +711,18 @@ function play_chord_files(color) {
     audio_file_elem(audio_file).play();
 }
 
-function play_chord(color, duration=null) {
+function play_chord(color, duration=null, on_start=null) {
     if (color.play !== undefined) {
         color.play();
     } else if (use_legacy(color)) {
         play_chord_files(color);
     } else {
-        play_chord_tone(color, duration);
+        play_chord_tone(color, duration, on_start);
+        return;
+    }
+
+    if (on_start !== null) {
+        on_start();
     }
 }
 
@@ -736,12 +760,12 @@ function populate_single_note_trainer() {
 
     // Reset state
     _NOTE_AUDIO_PLAYED = false;
+    _NOTE_AUDIO_ROUND++;
     _SELECTED_NOTE_ELEM = null;
 
     // Play the correct note after 0.5 seconds
     setTimeout(() => {
         play_single_note_audio();
-        _NOTE_AUDIO_PLAYED = true;
     }, 500);
 }
 
@@ -795,6 +819,7 @@ function populate_audio() {
     let play_button = document.getElementById("play-button");
     play_button.classList.remove("deactivated");
     _AUDIO_PLAYED = false;
+    _AUDIO_ROUND++;
 }
 
 
