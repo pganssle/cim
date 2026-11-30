@@ -30,7 +30,8 @@ export async function answer_rounds(page, rounds, correct) {
 // silently drop or misplace dialog settings.
 export async function add_profile(page, { name, icon = "npis-truck", target_number = null,
                                           single_note_mode = null,
-                                          single_note_correctness_mode = null }) {
+                                          single_note_correctness_mode = null,
+                                          note_naming = null }) {
     await page.locator("#profile-infobox-trigger").click();
     await page.locator("#profile-container .pulldown-item", { hasText: "Add Profile" }).click();
     await page.locator("#profile_name_setting").fill(name);
@@ -45,6 +46,15 @@ export async function add_profile(page, { name, icon = "npis-truck", target_numb
         await page.locator("#single-note-trainer-correctness-mode-selector")
             .selectOption(single_note_correctness_mode);
     }
+    if (note_naming !== null) {
+        await page.locator("#note-naming-selector").selectOption(note_naming);
+    }
     await page.locator("#add-user-button").click();
     await expect(page.locator("#profile-text")).toHaveText(name);
+}
+
+// The note names currently shown inside `container`; every note carries its
+// name in each naming system and CSS hides all but the selected one.
+export function shown_note_names(container) {
+    return container.locator(".note-text-span:visible");
 }

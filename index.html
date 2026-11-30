@@ -32,12 +32,18 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
         <style>
         {% capture sass_file %}
             {% include _note_shapes.scss %}
+            {% include _note_names.scss %}
         {% endcapture %}
         {{ sass_file | scssify }}
         </style>
     </head>
     <script>
         const FIRST_BLACK_INDEX = {{ first_black_index }};
+        const NOTE_NAMING_SYSTEMS = [
+        {%- for system in site.data.note_names -%}
+            "{{ system.name }}",
+        {%- endfor -%}
+        ];
         const CHORDS_TONE = {
         {%- for color in site.data.chords -%}
             "{{ color.name }}": [{%-for chord in color.notes-%}"{{chord}}",{%-endfor-%}],
@@ -202,7 +208,7 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
                             <div class="note-wrapper {{note_class}} note-{{absolute_note}}">
                                 <div class="note"></div>
                                 <div class="note-text">
-                                    <span class="note-text-span">{{ note | replace: "#", "♯" | replace: "b", "♭" }}</span>
+                                    {%- include note_names.html note=note -%}
                                 </div>
                             </div>
                         {%- endfor -%}
@@ -250,12 +256,18 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
             </optgroup>
             <optgroup label="Black chords">
                 {%- endif -%}
-                {%- assign _notes_display = display_notes
+                {%- assign _notes = display_notes
                 | where_exp: "display", "display.first == color.name"
-                | first | last | join: " "  |
-                replace: "#", "♯" | replace: "b", "♭" -%}
+                | first | last -%}
 
-                    <option value="{{color.name}}"{%-if idx < 1 -%} hidden{%-endif-%}>Level {{level}}: {{color.display}} ({{_notes_display}})</option>
+                    <option value="{{color.name}}"{%-if idx < 1 -%} hidden{%-endif-%}
+                    {%- for system in site.data.note_names %} data-label-{{ system.name }}="Level {{level}}: {{color.display}} (
+                        {%- for note in _notes -%}
+                            {%- include note_name_text.html note=note system=system -%}
+                            {%- unless forloop.last -%}{{ " " }}{%- endunless -%}
+                        {%- endfor -%}
+                    )"{%- endfor -%}
+                    ></option>
                 {%- assign level = level | plus: 1 -%}
             {% endfor %}
             </optgroup>
@@ -331,17 +343,17 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
 <div class="infobox" id="single-note-trainer">
     <div id="single-note-selector-container">
         {%- for note in all_notes -%}
-            {%- assign display = note[0] -%}
             {%- assign note_class = note[1] -%}
             {%- assign absolute_class = note[2] -%}
             {%- assign note_base = note[3] -%}
+            {%- assign note_spelling = note[4] -%}
         <div class="note-target {{note_class}} {{absolute_class}}" data-note="{{note_base}}" onclick="select_single_note(this)">
             <i class="answer-icon correct fa"></i>
             <i class="answer-icon incorrect fa"></i>
             <div class="note-wrapper {{note_class}} {{absolute_class}}">
                 <div class="note"></div>
                 <div class="note-text">
-                    <span class="note-text-span">{{display}}</span>
+                    {%- include note_names.html note=note_spelling -%}
                 </div>
             </div>
         </div>
@@ -418,9 +430,17 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
     <div class="entry-row">
         <label for="chord_name_display_mode">Chord name display:</label>
         <select class="selector" name="chord_name_display_mode" id="chord-name-display-mode-selector">
-            <option value="shapes_and_letters">Shapes and Letters</option>
+            <option value="shapes_and_letters">Shapes and note names</option>
             <option value="shapes_only">Shapes only</option>
-            <option value="letters_only">Letters only</option>
+            <option value="letters_only">Note names only</option>
+        </select>
+    </div>
+    <div class="entry-row">
+        <label for="note-naming-selector">Note names:</label>
+        <select class="selector" name="note_naming" id="note-naming-selector">
+            {%- for system in site.data.note_names %}
+            <option value="{{ system.name }}">{{ system.display }}</option>
+            {%- endfor %}
         </select>
     </div>
     <div class="entry-row">

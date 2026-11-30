@@ -32,13 +32,14 @@
 
 {% comment %}
 Add a mapping containing all unique notes in all the chords. Jekyll does not
-support dynamically generating hashes, so this is an array of 3-arrays, which
+support dynamically generating hashes, so this is an array of 5-arrays, which
 have elements:
 
     0: Display name (e.g. B♭)
     1: Note class (e.g. note-B-flat)
     2: Absolute note class (e.g. note-B-flat3)
     3: Absolute note (e.g. Bb4)
+    4: Note without its octave (e.g. Bb)
 
 The array is in order from smallest to largest.
 
@@ -72,6 +73,7 @@ The array is in order from smallest to largest.
   {% assign note_info = note_info | push: note_class %}
   {% assign note_info = note_info | push: absolute_class %}
   {% assign note_info = note_info | push: note %}
+  {% assign note_info = note_info | push: note_base %}
 
   {% assign _note_map = _note_map | push: note_info %}
 {% endfor %}

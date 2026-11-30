@@ -1,0 +1,10 @@
+// Show only the note names of the system selected on <body>.
+span.note-name {
+    display: none;
+}
+
+{% for system in site.data.note_names %}
+body.note-names-{{ system.name }} span.note-name-{{ system.name }} {
+    display: inline;
+}
+{% endfor %}

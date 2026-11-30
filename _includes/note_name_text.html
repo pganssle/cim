@@ -1,0 +1,15 @@
+{%- comment -%}
+Outputs the name of include.note (a note without its octave, e.g. "C#") in
+the naming system include.system (an entry of _data/note_names.yml).
+{%- endcomment -%}
+{%- assign _name = include.system.exceptions[include.note] -%}
+{%- unless _name -%}
+    {%- assign _letter = include.note | slice: 0 -%}
+    {%- assign _name = include.system.naturals[_letter] -%}
+    {%- if include.note contains "#" -%}
+        {%- assign _name = _name | append: include.system.sharp -%}
+    {%- elsif include.note contains "b" -%}
+        {%- assign _name = _name | append: include.system.flat -%}
+    {%- endif -%}
+{%- endunless -%}
+{{- _name -}}

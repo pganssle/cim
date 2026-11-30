@@ -1,0 +1,16 @@
+{%- comment -%}
+Outputs the name of include.note (a note without its octave, e.g. "C#") once
+per naming system. CSS shows the one matching the note-names-* class on
+<body>.
+
+The names are sized to fit the note shapes from two classes: note-name-len-N,
+where N counts the characters other than the narrow accidental signs, and
+note-name-accidental when there is such a sign.
+{%- endcomment -%}
+{%- for system in site.data.note_names -%}
+    {%- capture _note_name -%}{%- include note_name_text.html note=include.note system=system -%}{%- endcapture -%}
+    {%- assign _wide_size = _note_name | remove: "♯" | remove: "♭" | size -%}
+    <span class="note-text-span note-name note-name-{{ system.name }} note-name-len-{{ _wide_size }}
+        {%- if _wide_size != _note_name.size %} note-name-accidental{% endif -%}
+    ">{{ _note_name }}</span>
+{%- endfor -%}

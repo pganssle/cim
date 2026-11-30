@@ -222,6 +222,24 @@ div.use-letters div.note-wrapper div.note-text {
     display: flex;
 }
 
+// Names longer than a letter and an accidental (e.g. "Sol", "Mi♭") have to
+// shrink to stay inside the note shapes.
+span.note-name-len-2 {
+    font-size: 0.7em;
+
+    &.note-name-accidental {
+        font-size: 0.58em;
+    }
+}
+
+span.note-name-len-3 {
+    font-size: 0.62em;
+
+    &.note-name-accidental {
+        font-size: 0.5em;
+    }
+}
+
 
 div.flag-container.chord-notes div.chord-notes-container {
     display: flex;
@@ -422,6 +440,17 @@ div.selectors {
 select.selector {
     margin-left: 2em;
     margin-right: 2em;
+}
+
+// The level names are wider with multi-letter note names; on a phone they
+// have to be able to shrink instead of pushing the selectors off screen.
+div.selectors > select.selector {
+    min-width: 0;
+
+    @media only screen and (max-width: 768px) {
+        margin-left: 0.5em;
+        margin-right: 0.5em;
+    }
 }
 
 body.colorscheme-light div.stats.done.perfect span#stats-divider,

@@ -154,6 +154,50 @@ test.describe("Import and export easter egg", () => {
         expect(await stored_data(page)).toEqual(before);
     });
 
+    test("rejects a backup with an unknown note naming system", async ({ page }) => {
+        await goto_app(page);
+        await unlock_import_export(page);
+        const before = await stored_data(page);
+        const invalid_state = structuredClone(before.state);
+        invalid_state.profiles["100"].note_naming = "numbers";
+        const dialog = page.waitForEvent("dialog");
+
+        await page.locator("#import-file-input").setInputFiles({
+            name: "invalid-note-naming.json",
+            mimeType: "application/json",
+            buffer: Buffer.from(JSON.stringify({ state: invalid_state, history: {} })),
+        });
+        const alert = await dialog;
+        expect(alert.message()).toContain(
+            'Profile "Guest" (ID 100): `note_naming` must be one of ' +
+            '`letters`, `solfege`; got "numbers".');
+        await alert.dismiss();
+
+        await expect(page.locator("#import-state-container")).not.toHaveClass(/visible/);
+        expect(await stored_data(page)).toEqual(before);
+    });
+
+    test("an imported note naming choice is applied", async ({ page }) => {
+        await goto_app(page);
+        await unlock_import_export(page);
+        const before = await stored_data(page);
+        const imported_state = structuredClone(before.state);
+        imported_state.profiles["100"].note_naming = "solfege";
+
+        await upload_backup(page, {
+            format_version: 1,
+            exported_at: 1700000200,
+            state: imported_state,
+            history: {},
+        });
+        await page.locator("#replace-import-button").click();
+        await expect(page.locator("#play-button")).not.toHaveClass(/deactivated/);
+
+        expect((await stored_data(page)).state.profiles["100"].note_naming).toBe("solfege");
+        await expect(page.locator("#chord-selector option:checked"))
+            .toHaveText("Level 1: Yellow (Do Fa La)");
+    });
+
     test("migrates profiles from backups made before settings were added", async ({ page }) => {
         await goto_app(page);
         await unlock_import_export(page);
@@ -166,6 +210,7 @@ test.describe("Import and export easter egg", () => {
             "show_chord_mode",
             "reveal_chord_mode",
             "chord_display_mode",
+            "note_naming",
             "single_note_mode",
             "single_note_correctness_mode",
             "persist_reaction_face",
@@ -191,6 +236,7 @@ test.describe("Import and export easter egg", () => {
         expect(imported.target_number).toBe(25);
         expect(imported.current_instrument).toBe("piano_1");
         expect(imported.single_note_mode).toBe("white_only_on_black");
+        expect(imported.note_naming).toBe("letters");
         expect(imported.persist_reaction_face).toBe(false);
     });
 

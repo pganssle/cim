@@ -141,6 +141,7 @@ const _DEFAULT_TARGET_NUMBER = 25;
 const _DEFAULT_SHOW_CHORD_MODE = "black_only";
 const _DEFAULT_REVEAL_CHORD_MODE = "always";
 const _DEFAULT_CHORD_DISPLAY_MODE = "shapes_and_letters";
+const _DEFAULT_NOTE_NAMING = NOTE_NAMING_SYSTEMS[0];
 const _DEFAULT_SINGLE_NOTE_MODE = "white_only_on_black";
 const _DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE = "only_correct";
 const _DEFAULT_PERSIST_REACTION_FACE = false;
@@ -151,6 +152,7 @@ const _PROFILE_SETTING_FIELDS = [
     ["show_chord_mode", "Show chord names"],
     ["reveal_chord_mode", "Reveal chord names"],
     ["chord_display_mode", "Chord name display"],
+    ["note_naming", "Note names"],
     ["single_note_mode", "Single note trainer"],
     ["single_note_correctness_mode", "Single note correctness"],
     ["persist_reaction_face", "Persist reaction face"],
@@ -1010,6 +1012,7 @@ function initialize_profile_defaults(profile) {
         show_chord_mode: _DEFAULT_SHOW_CHORD_MODE,
         reveal_chord_mode: _DEFAULT_REVEAL_CHORD_MODE,
         chord_display_mode: _DEFAULT_CHORD_DISPLAY_MODE,
+        note_naming: _DEFAULT_NOTE_NAMING,
         single_note_mode: _DEFAULT_SINGLE_NOTE_MODE,
         single_note_correctness_mode: _DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE,
         persist_reaction_face: _DEFAULT_PERSIST_REACTION_FACE,
@@ -1074,10 +1077,11 @@ function new_profile_from_values(values) {
         values.single_note_mode,
         values.single_note_correctness_mode,
         values.persist_reaction_face,
+        values.note_naming,
     );
 }
 
-function new_profile(name, icon, id, target_number=_DEFAULT_TARGET_NUMBER, show_chord_mode=_DEFAULT_SHOW_CHORD_MODE, reveal_chord_mode=_DEFAULT_REVEAL_CHORD_MODE, chord_display_mode=_DEFAULT_CHORD_DISPLAY_MODE, single_note_mode=_DEFAULT_SINGLE_NOTE_MODE, single_note_correctness_mode=_DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE, persist_reaction_face=_DEFAULT_PERSIST_REACTION_FACE) {
+function new_profile(name, icon, id, target_number=_DEFAULT_TARGET_NUMBER, show_chord_mode=_DEFAULT_SHOW_CHORD_MODE, reveal_chord_mode=_DEFAULT_REVEAL_CHORD_MODE, chord_display_mode=_DEFAULT_CHORD_DISPLAY_MODE, single_note_mode=_DEFAULT_SINGLE_NOTE_MODE, single_note_correctness_mode=_DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE, persist_reaction_face=_DEFAULT_PERSIST_REACTION_FACE, note_naming=_DEFAULT_NOTE_NAMING) {
     if (id === undefined || id === null) {
         id = _GUEST_USER_ID + 1;
         while (id in STATE["profiles"]) {
@@ -1093,6 +1097,7 @@ function new_profile(name, icon, id, target_number=_DEFAULT_TARGET_NUMBER, show_
         show_chord_mode: show_chord_mode,
         reveal_chord_mode: reveal_chord_mode,
         chord_display_mode: chord_display_mode,
+        note_naming: note_naming,
         single_note_mode: single_note_mode,
         single_note_correctness_mode: single_note_correctness_mode,
         persist_reaction_face: persist_reaction_face,
@@ -1371,6 +1376,8 @@ function get_profile_settings() {
     const chord_display_mode_elem = document.getElementById("chord-name-display-mode-selector");
     const chord_display_mode = chord_display_mode_elem.value;
 
+    const note_naming = document.getElementById("note-naming-selector").value;
+
     const single_note_mode_elem = document.getElementById("single-note-trainer-mode-selector");
     const single_note_mode = single_note_mode_elem.value;
 
@@ -1391,6 +1398,7 @@ function get_profile_settings() {
         show_chord_mode: show_chord_mode,
         reveal_chord_mode: reveal_chord_mode,
         chord_display_mode: chord_display_mode,
+        note_naming: note_naming,
         single_note_mode: single_note_mode,
         single_note_correctness_mode: single_note_correctness_mode,
         persist_reaction_face: persist_reaction_face,
@@ -1420,6 +1428,8 @@ function clear_profile_dialog() {
 
     let chord_display_mode_elem = profile_dialog.querySelector("select#chord-name-display-mode-selector");
     chord_display_mode_elem.value = _DEFAULT_CHORD_DISPLAY_MODE;
+
+    document.getElementById("note-naming-selector").value = _DEFAULT_NOTE_NAMING;
 
     let single_note_mode_elem = document.getElementById("single-note-trainer-mode-selector");
     single_note_mode_elem.value = _DEFAULT_SINGLE_NOTE_MODE;
@@ -1461,6 +1471,8 @@ function populate_profile_settings() {
 
     let chord_display_mode_elem = document.getElementById("chord-name-display-mode-selector");
     chord_display_mode_elem.value = profile.chord_display_mode;
+
+    document.getElementById("note-naming-selector").value = profile.note_naming;
 
     let single_note_mode_elem = document.getElementById("single-note-trainer-mode-selector");
     single_note_mode_elem.value = profile.single_note_mode;
@@ -1513,6 +1525,7 @@ function submit_profile_changes() {
     current_profile.show_chord_mode = profile_values.show_chord_mode;
     current_profile.reveal_chord_mode = profile_values.reveal_chord_mode;
     current_profile.chord_display_mode = profile_values.chord_display_mode;
+    current_profile.note_naming = profile_values.note_naming;
     current_profile.single_note_mode = profile_values.single_note_mode;
     current_profile.single_note_correctness_mode = profile_values.single_note_correctness_mode;
     current_profile.persist_reaction_face = profile_values.persist_reaction_face;
@@ -1594,6 +1607,22 @@ function set_chord_display_mode(chord_mode) {
     }
 }
 
+function set_note_naming(note_naming) {
+    if (!NOTE_NAMING_SYSTEMS.includes(note_naming)) {
+        note_naming = _DEFAULT_NOTE_NAMING;
+    }
+
+    for (const system of NOTE_NAMING_SYSTEMS) {
+        document.body.classList.toggle("note-names-" + system, system === note_naming);
+    }
+
+    // <option> text cannot be restyled with CSS, so the level names are
+    // swapped here instead.
+    const label_attribute = "data-label-" + note_naming;
+    for (const option of document.querySelectorAll("#chord-selector option")) {
+        option.textContent = option.getAttribute(label_attribute);
+    }
+}
 
 function set_current_profile_by_id(profile_id) {
     let profile = STATE["profiles"][profile_id];
@@ -1623,6 +1652,7 @@ function set_current_profile(profile) {
     normalize_stats_object(profile.stats); // Account for changes in the stats object format
     populate_profile_ui_elements();
     set_chord_display_mode(profile.chord_display_mode);
+    set_note_naming(profile.note_naming);
 
     // Instrument must come first
     change_instrument(profile.current_instrument);
@@ -1941,6 +1971,8 @@ function validate_import(imported) {
             profile, "chord_display_mode",
             ["shapes_and_letters", "shapes_only", "letters_only"]);
         validate_import_profile_choice(
+            profile, "note_naming", NOTE_NAMING_SYSTEMS);
+        validate_import_profile_choice(
             profile, "single_note_mode",
             ["white_only_on_black", "all_on_black", "always", "never"]);
         validate_import_profile_choice(
@@ -2147,6 +2179,7 @@ function profile_has_importable_data(profile, profile_history) {
         show_chord_mode: _DEFAULT_SHOW_CHORD_MODE,
         reveal_chord_mode: _DEFAULT_REVEAL_CHORD_MODE,
         chord_display_mode: _DEFAULT_CHORD_DISPLAY_MODE,
+        note_naming: _DEFAULT_NOTE_NAMING,
         single_note_mode: _DEFAULT_SINGLE_NOTE_MODE,
         single_note_correctness_mode: _DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE,
         persist_reaction_face: _DEFAULT_PERSIST_REACTION_FACE,
@@ -2853,6 +2886,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
     populate_profile_ui_elements();
     set_chord_display_mode(profile.chord_display_mode);
+    set_note_naming(profile.note_naming);
     change_instrument(profile.current_instrument);
     change_selector(profile.current_chord);
     populate_infobox_triggers();

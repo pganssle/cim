@@ -1,0 +1,34 @@
+# Note naming systems offered by the "Note names" profile setting. The first
+# entry is the default.
+#
+#   name:       value saved in profiles and used in CSS class names
+#   display:    label in the settings dialog
+#   naturals:   name of each natural note, keyed by its letter
+#   sharp/flat: suffix appended to the natural's name for an accidental
+#   exceptions: (optional) full names for notes that do not follow the suffix
+#               rule, keyed by the spelling used in chords.yml without the
+#               octave (e.g. "Bb": "B" for German)
+- name: "letters"
+  display: "Letters (C D E)"
+  naturals:
+    C: "C"
+    D: "D"
+    E: "E"
+    F: "F"
+    G: "G"
+    A: "A"
+    B: "B"
+  sharp: "♯"
+  flat: "♭"
+- name: "solfege"
+  display: "Solfège (Do Re Mi)"
+  naturals:
+    C: "Do"
+    D: "Re"
+    E: "Mi"
+    F: "Fa"
+    G: "Sol"
+    A: "La"
+    B: "Si"
+  sharp: "♯"
+  flat: "♭"

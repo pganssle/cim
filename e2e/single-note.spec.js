@@ -1,5 +1,5 @@
 import { test, expect, goto_app, play_and_wait, audio_starts } from "./fixtures/audio.js";
-import { add_profile } from "./fixtures/flows.js";
+import { add_profile, shown_note_names } from "./fixtures/flows.js";
 
 // Creates and switches to a profile whose single note trainer fires after
 // every guess. The dialog route (see add_profile) keeps the
@@ -84,6 +84,26 @@ test.describe("Single note trainer", () => {
         await expect(page.locator(`[data-note="${correct_note}"]`)).toHaveClass(/note-correct/);
         await expect(page.locator("#note-stats-correct")).toHaveText("0");
         await expect(page.locator("#note-stats-total")).toHaveText("1");
+    });
+
+    test("offers the notes under the profile's note names", async ({ page }) => {
+        await goto_app(page);
+        await add_profile(page, {
+            name: "Solfy",
+            icon: "npis-bolt",
+            single_note_mode: "always",
+            single_note_correctness_mode: "always",
+            note_naming: "solfege",
+        });
+
+        await play_and_wait(page);
+        // Pin the chord so the expected names are deterministic.
+        await page.evaluate('_CORRECT_COLOR = "red"');
+        await page.locator("#red-flag .flag").click();
+
+        await expect(page.locator("#single-note-trainer")).toHaveClass(/visible/);
+        await expect(shown_note_names(page.locator("#single-note-selector-container")))
+            .toHaveText(["Do", "Mi", "Sol"]);
     });
 
     test("the default mode only trains white chords at black levels", async ({ page }) => {

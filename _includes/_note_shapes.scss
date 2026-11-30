@@ -100,6 +100,16 @@ div.use-shapes {
         }
     }
 
+    // Names wider than one letter do not fit in the body of the crescents,
+    // so they stay closer to the middle of the shape.
+    div.note-wrapper.note-C4 div.note-text > span.note-text-span:not(.note-name-len-1) {
+        transform: translateX(-6%) translateY(12%);
+    }
+
+    div.note-wrapper.note-C5 div.note-text > span.note-text-span:not(.note-name-len-1) {
+        transform: translateX(6%) translateY(12%);
+    }
+
     div.note-wrapper.note-C-sharp4 {
         div.note {
             clip-path: $pentagon;
