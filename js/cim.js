@@ -354,9 +354,7 @@ function random_duration(mean=2, stdev=0.3, min=1.0, max=2.5) {
 }
 
 
-function select_new_color() {
-    const weights = get_current_coefficients();
-    _CORRECT_COLOR = random_elem(get_selected_colors(), weights);
+function clear_answer_marks() {
     if (_SELECTED_ELEM !== null) {
         _SELECTED_ELEM.classList.remove("flag-correct");
         _SELECTED_ELEM.classList.remove("flag-incorrect");
@@ -368,6 +366,12 @@ function select_new_color() {
         _CORRECT_ELEM.classList.remove("flag-incorrect");
         _CORRECT_ELEM = null;
     }
+}
+
+function select_new_color() {
+    const weights = get_current_coefficients();
+    _CORRECT_COLOR = random_elem(get_selected_colors(), weights);
+    clear_answer_marks();
 }
 
 function update_start_time_if_needed() {
@@ -549,32 +553,16 @@ function reset_cat_emoji() {
     set_cat_emoji(calculate_neutral_level(calculate_percentage()));
 }
 
-function select_flag(elem) {
-    if (_SELECTED_ELEM !== null) {
-        return;
-    }
-    if (_AUDIO_PLAYED === false) {
-        return;
-    }
-    const chosen_color = elem.parentElement.dataset.color;
-    const flag_holder = document.getElementById("flag-holder");
-
+function record_answer(correct_answer, chosen_answer) {
+    // Counts one identification in the running session and shows the
+    // reaction face for it. Returns whether the answer was correct.
     _EMOJI_LOCK = true;
     update_start_time_if_needed();
-    update_stats(_CORRECT_COLOR, chosen_color);
+    update_stats(correct_answer, chosen_answer);
     update_stats_display();
 
-    const is_correct = (chosen_color === _CORRECT_COLOR);
-    if (is_correct) {
-        elem.classList.add("flag-correct");
-        set_cat_emoji(6);
-    } else {
-        elem.classList.add("flag-incorrect");
-        _CORRECT_ELEM = flag_holder.querySelector("div[data-color=" + _CORRECT_COLOR + "]>div.flag");
-        _CORRECT_ELEM.classList.add("flag-correct");
-        set_cat_emoji(5)
-    }
-    _SELECTED_ELEM = elem;
+    const is_correct = (chosen_answer === correct_answer);
+    set_cat_emoji(is_correct ? 6 : 5);
 
     if (get_current_profile().persist_reaction_face &&
         get_current_stats().identifications < get_current_target_number()) {
@@ -585,6 +573,29 @@ function select_flag(elem) {
             reset_cat_emoji();
         }, 1500);
     }
+
+    return is_correct;
+}
+
+function select_flag(elem) {
+    if (_SELECTED_ELEM !== null) {
+        return;
+    }
+    if (_AUDIO_PLAYED === false) {
+        return;
+    }
+    const chosen_color = elem.parentElement.dataset.color;
+    const flag_holder = document.getElementById("flag-holder");
+
+    const is_correct = record_answer(_CORRECT_COLOR, chosen_color);
+    if (is_correct) {
+        elem.classList.add("flag-correct");
+    } else {
+        elem.classList.add("flag-incorrect");
+        _CORRECT_ELEM = flag_holder.querySelector("div[data-color=" + _CORRECT_COLOR + "]>div.flag");
+        _CORRECT_ELEM.classList.add("flag-correct");
+    }
+    _SELECTED_ELEM = elem;
 
     if (_CHORDS_ON && get_current_profile().reveal_chord_mode === "after_guess") {
         document.getElementById("flag-holder").classList.add("chord-notes");
