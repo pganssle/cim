@@ -1,0 +1,10 @@
+# Everything here is derived from pyproject.toml + uv.lock or produced by
+# running the notebook; see README.md.
+.venv/
+__pycache__/
+.pytest_cache/
+.hypothesis/
+.coverage
+.ipynb_checkpoints/
+*.ipynb
+build/
