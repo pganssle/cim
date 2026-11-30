@@ -172,6 +172,10 @@ div.use-shapes {
     div.note-wrapper.note-G-sharp4 > div.note {
         width: 2.5em;
         height: 2.5em;
+        // The star is larger than the 2em wrapper in a flag and overflows
+        // it evenly; if it shrank to the wrapper's width it would be
+        // stretched vertically.
+        flex-shrink: 0;
         clip-path: $star;
     }
 }

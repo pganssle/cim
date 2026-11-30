@@ -166,6 +166,13 @@ div.chord-notes-container {
     align-items: center;
     width: min(100%, 10em);
     height: min(10rem, 100%);
+    // Three 2em shapes side by side need 6em of width. In narrower flags,
+    // scale the shapes and their labels down together; otherwise the
+    // shapes get squeezed horizontally and their clip paths cut them off.
+    font-size: min(1em, 15cqw);
+    // The percentage heights can resolve to less than the height of the
+    // shapes when the flag is only as tall as its contents.
+    min-height: 2em;
 
     @media only screen and (min-width: 768px) {
         height: min(10rem, calc(100% - 1em));
@@ -226,6 +233,12 @@ div.use-letters div.note-wrapper div.note-text {
 div.flag-container.chord-notes div.chord-notes-container {
     display: flex;
     flex-direction: row;
+}
+
+// The levels with this many flags include the 2.5em star, which overflows
+// its 2em wrapper; leave room for it in flags only as tall as their notes.
+div.flag-container.many div.chord-notes-container {
+    min-height: 2.5em;
 }
 
 /* Single note quiz */
@@ -524,6 +537,8 @@ div.flag-container.many > div.flag-wrapper {
 div.flag {
     height: 100%;
     width: 100%;
+    // Lets the chord notes size themselves relative to the flag's width.
+    container-type: inline-size;
     display: flex;
     justify-content: space-around;
     align-items: center;
