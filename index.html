@@ -104,7 +104,7 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
 
     </head>
     <body class="colorscheme-dark">
-    <div class="cim-container">
+    <div class="cim-container" id="cim-container">
         <div class="menu-container" id="menu-container">
             <div class="menu-spacer"></div>
             <div class="expansion-container">
@@ -240,6 +240,11 @@ This is a method for teaching absolute pitch to children aged 2-6. Children shou
             </a>
         </div>
         <div class="selectors">
+            <select class="selector" name="trainer_mode" id="trainer-mode-selector"
+                    aria-label="Exercise" onchange="change_trainer_mode()">
+                <option value="chords">Chords</option>
+                <option value="single_notes">Single notes</option>
+            </select>
             <select class="selector" name="chords" id="chord-selector" onchange="change_selector()">
             <optgroup label="White chords">
             {%- assign level = 0 -%}

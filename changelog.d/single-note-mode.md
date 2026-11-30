@@ -1,0 +1,1 @@
+Added a single note exercise: the new pulldown next to the level selector switches between identifying chords and identifying single notes. Single note sessions have their own levels and are listed with a ♪ in the statistics.

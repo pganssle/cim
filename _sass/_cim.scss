@@ -325,6 +325,49 @@ div#single-note-selector-container {
     }
 }
 
+// In the single note mode the note targets take the place of the flags in
+// the main view (js/cim.js moves the container there).
+div.cim-container.single-note-mode {
+    div.flag-container {
+        display: none;
+    }
+
+    // A grid rather than a wrapping flexbox, because its rows can shrink to
+    // share the available height when there are many notes.
+    div#single-note-selector-container {
+        display: grid;
+        grid-template-columns: repeat(var(--note-columns, 6), minmax(0, 1fr));
+        grid-auto-rows: minmax(0, 1fr);
+        flex-grow: 2;
+        height: auto;
+        min-height: 0;
+
+        @media only screen and (max-width: 768px) {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        div.note-target {
+            box-sizing: border-box;
+            align-self: center;
+            width: auto;
+            height: calc(100% - 10px);
+            max-height: 30dvh;
+            margin: 5px;
+            padding: 5px;
+            overflow: hidden;
+        }
+
+        // With five or six rows of notes on a phone, the shapes have to
+        // scale with the height of the screen to fit in their rows.
+        &.many div.note-target {
+            @media only screen and (max-width: 768px) {
+                font-size: min(1em, 2dvh);
+                padding: 2px;
+            }
+        }
+    }
+}
+
 div.flag-correct i.answer-icon.correct,
 div.flag-incorrect i.answer-icon.incorrect,
 div.note-correct i.answer-icon.correct,
@@ -422,6 +465,22 @@ div.selectors {
 select.selector {
     margin-left: 2em;
     margin-right: 2em;
+}
+
+// Three selectors do not fit next to each other on a phone at their natural
+// size, so the margins shrink and the level selector gives up the space.
+div.selectors > select.selector {
+    flex-shrink: 0;
+
+    @media only screen and (max-width: 768px) {
+        margin-left: 0.25em;
+        margin-right: 0.25em;
+    }
+}
+
+div.selectors > select#chord-selector {
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 body.colorscheme-light div.stats.done.perfect span#stats-divider,

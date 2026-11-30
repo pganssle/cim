@@ -101,6 +101,17 @@ function new_stats() {
     }
 }
 
+function new_note_stats() {
+    let stats = new_stats();
+    stats.current_chord = STATE.current_note_level;
+    stats.trainer_mode = _TRAINER_MODE_SINGLE_NOTES;
+    return stats;
+}
+
+function new_current_stats() {
+    return is_note_trainer_mode() ? new_note_stats() : new_stats();
+}
+
 let _COLORS = null;
 let _CHORDS_ON = false;
 let _CORRECT_COLOR = null;
@@ -121,12 +132,14 @@ let _EMOJI_LOCK = false;
 let _TRAINER_PRELOADED = false;
 let _TONE_STARTED = false;
 let _SESSION_HISTORY = null;
+let _NOTE_SESSION_HISTORY = null;
 let _DOWNLOAD_ENABLED_CLICKS = 0;
 let _DOWNLOAD_ENABLED_LAST_CLICK = null;
 let _PENDING_IMPORT = null;
 let _IMPORT_PROFILE_PLANS = [];
 let _IMPORT_MERGED_STATE = null;
 let _IMPORT_MERGED_HISTORY = null;
+let _IMPORT_MERGED_NOTE_HISTORY = null;
 let _IMPORT_CONFLICTS = [];
 let _IMPORT_CONFLICT_INDEX = 0;
 let _IMPORT_CHOICE_FOR_ALL = null;
@@ -144,6 +157,15 @@ const _DEFAULT_CHORD_DISPLAY_MODE = "shapes_and_letters";
 const _DEFAULT_SINGLE_NOTE_MODE = "white_only_on_black";
 const _DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE = "only_correct";
 const _DEFAULT_PERSIST_REACTION_FACE = false;
+
+// What the trainer asks for: the color of a chord, or (in the single note
+// mode) which note was played. This is unrelated to the `single_note_mode`
+// profile setting, which controls the single note quiz that follows a chord.
+const _TRAINER_MODE_CHORDS = "chords";
+const _TRAINER_MODE_SINGLE_NOTES = "single_notes";
+const _TRAINER_MODES = [_TRAINER_MODE_CHORDS, _TRAINER_MODE_SINGLE_NOTES];
+const _DEFAULT_TRAINER_MODE = _TRAINER_MODE_CHORDS;
+const _DEFAULT_NOTE_LEVEL = Object.keys(CHORDS_TONE)[0];
 const _PROFILE_SETTING_FIELDS = [
     ["name", "Profile name"],
     ["icon", "Icon"],
@@ -171,6 +193,10 @@ let AUDIO_FILES = null;
 
 const STATE_KEY = "cim_state";
 const SESSION_HISTORY_KEY = "cim_session_history";
+// Sessions of the single note mode are stored apart from the chord sessions:
+// everything that reads the chord history (the chord weighting, and versions
+// of the app from before the mode existed) then never sees them.
+const NOTE_SESSION_HISTORY_KEY = "cim_note_session_history";
 const _LEGACY_USER_ID = 0;
 const _GUEST_USER_ID = 100;
 
@@ -179,24 +205,61 @@ const SESSION_TIMEOUT_TIME_SECONDS = 60 * 30;
 
 let STATE = null;
 
+function get_trainer_mode() {
+    return get_current_profile().trainer_mode;
+}
+
+function is_note_trainer_mode() {
+    return get_trainer_mode() === _TRAINER_MODE_SINGLE_NOTES;
+}
+
 // The level and the running session of the trainer. Everything that reads or
 // replaces them goes through these accessors rather than through `STATE` and
-// the profile directly.
+// the profile directly. Each trainer mode has its own level and its own
+// running session; `current_chord` and `stats` only ever hold the chord
+// trainer's, which is what versions of the app without the single note mode
+// expect to find there.
 function get_current_level() {
+    if (is_note_trainer_mode()) {
+        return STATE.current_note_level;
+    }
     return STATE.current_chord;
 }
 
 function set_current_level(level) {
-    STATE.current_chord = level;
-    get_current_profile().current_chord = level;
+    if (is_note_trainer_mode()) {
+        STATE.current_note_level = level;
+        get_current_profile().current_note_level = level;
+    } else {
+        STATE.current_chord = level;
+        get_current_profile().current_chord = level;
+    }
+}
+
+function get_profile_level(profile) {
+    if (profile.trainer_mode === _TRAINER_MODE_SINGLE_NOTES) {
+        return profile.current_note_level;
+    }
+    return profile.current_chord;
 }
 
 function get_current_stats() {
-    return get_current_profile().stats;
+    const profile = get_current_profile();
+    if (is_note_trainer_mode()) {
+        if (profile.note_trainer_stats === undefined) {
+            profile.note_trainer_stats = new_note_stats();
+        }
+        return profile.note_trainer_stats;
+    }
+    return profile.stats;
 }
 
 function set_current_stats(stats) {
-    get_current_profile().stats = stats;
+    if (is_note_trainer_mode()) {
+        get_current_profile().note_trainer_stats = stats;
+    } else {
+        get_current_profile().stats = stats;
+    }
 }
 
 function get_color_index(color) {
@@ -355,15 +418,14 @@ function random_duration(mean=2, stdev=0.3, min=1.0, max=2.5) {
 
 
 function clear_answer_marks() {
+    const answer_classes = ["flag-correct", "flag-incorrect", "note-correct", "note-incorrect"];
     if (_SELECTED_ELEM !== null) {
-        _SELECTED_ELEM.classList.remove("flag-correct");
-        _SELECTED_ELEM.classList.remove("flag-incorrect");
+        _SELECTED_ELEM.classList.remove(...answer_classes);
         _SELECTED_ELEM = null;
     }
 
     if (_CORRECT_ELEM !== null) {
-        _CORRECT_ELEM.classList.remove("flag-correct");
-        _CORRECT_ELEM.classList.remove("flag-incorrect");
+        _CORRECT_ELEM.classList.remove(...answer_classes);
         _CORRECT_ELEM = null;
     }
 }
@@ -371,6 +433,22 @@ function clear_answer_marks() {
 function select_new_color() {
     const weights = get_current_coefficients();
     _CORRECT_COLOR = random_elem(get_selected_colors(), weights);
+    clear_answer_marks();
+}
+
+function get_selected_notes() {
+    // The notes of all the chords up to the current level.
+    return Array.from(new Set(
+        get_selected_colors().flatMap((color) => CHORDS_TONE[color])));
+}
+
+function select_new_note() {
+    // The same note is never played twice in a row: a repeat can be
+    // recognized as "the same as the last one" without identifying it.
+    const notes = get_selected_notes();
+    const previous_note = _CORRECT_NOTE;
+    const candidates = notes.filter((note) => note !== previous_note);
+    _CORRECT_NOTE = random_elem(candidates.length > 0 ? candidates : notes);
     clear_answer_marks();
 }
 
@@ -609,7 +687,36 @@ function select_flag(elem) {
     }
 }
 
+function select_note_target(elem) {
+    // An answer in the single note mode. The note targets are shared with
+    // the quiz that follows a chord, which is handled by select_single_note.
+    if (_SELECTED_ELEM !== null) {
+        return;
+    }
+    if (_AUDIO_PLAYED === false) {
+        return;
+    }
+
+    const is_correct = record_answer(_CORRECT_NOTE, elem.dataset.note);
+    if (is_correct) {
+        elem.classList.add("note-correct");
+    } else {
+        elem.classList.add("note-incorrect");
+        _CORRECT_ELEM = elem.parentElement.querySelector(
+            `div[data-note="${_CORRECT_NOTE}"]`);
+        _CORRECT_ELEM.classList.add("note-correct");
+    }
+    _SELECTED_ELEM = elem;
+
+    document.getElementById("next-chord").classList.remove("deactivated");
+}
+
 function select_single_note(elem) {
+    if (is_note_trainer_mode()) {
+        select_note_target(elem);
+        return;
+    }
+
     if (_SELECTED_NOTE_ELEM !== null) {
         return; // A note has already been selected
     }
@@ -809,6 +916,19 @@ function preload_audio(color) {
 }
 
 function populate_audio() {
+    if (is_note_trainer_mode()) {
+        select_new_note();
+        _CURRENT_AUDIO = [[_CORRECT_NOTE], random_duration()];
+    } else {
+        populate_chord_audio();
+    }
+
+    let play_button = document.getElementById("play-button");
+    play_button.classList.remove("deactivated");
+    _AUDIO_PLAYED = false;
+}
+
+function populate_chord_audio() {
     // Choose a color at random
     select_new_color();
 
@@ -822,10 +942,6 @@ function populate_audio() {
         const af_elem = audio_file_elem(new_audio_file);
         _CURRENT_AUDIO = [af_elem, af_elem.duration];
     }
-
-    let play_button = document.getElementById("play-button");
-    play_button.classList.remove("deactivated");
-    _AUDIO_PLAYED = false;
 }
 
 
@@ -889,6 +1005,101 @@ function is_black_chord(chord) {
     return get_selected_colors().indexOf(chord) >= FIRST_BLACK_INDEX;
 }
 
+function populate_note_targets() {
+    const notes = get_selected_notes();
+    const container = document.getElementById("single-note-selector-container");
+    for (let target_elem of container.querySelectorAll(".note-target")) {
+        if (notes.includes(target_elem.dataset.note)) {
+            target_elem.classList.add("visible");
+        } else {
+            target_elem.classList.remove("visible");
+        }
+    }
+
+    // Layout hints for the stylesheet: at most six notes per row on a wide
+    // screen, and smaller shapes once a phone needs more than four rows.
+    container.style.setProperty("--note-columns", Math.min(notes.length, 6));
+    if (notes.length > 12) {
+        container.classList.add("many");
+    } else {
+        container.classList.remove("many");
+    }
+}
+
+function dismiss_single_note_trainer() {
+    // Closes the quiz that follows a chord without recording an answer.
+    const trainer_elem = document.getElementById("single-note-trainer");
+    if (!trainer_elem.classList.contains("visible")) {
+        return;
+    }
+
+    trainer_elem.classList.remove("visible");
+    document.getElementById("single-note-selector-container").classList.remove(_CORRECT_COLOR);
+    for (const elem of [_CORRECT_NOTE_ELEM, _SELECTED_NOTE_ELEM]) {
+        if (elem !== null) {
+            elem.classList.remove("note-correct", "note-incorrect");
+        }
+    }
+    document.getElementById("sn-note-next-button").classList.add("deactivated");
+    document.getElementById("sn-note-done-button").classList.add("deactivated");
+}
+
+function populate_trainer_mode() {
+    const note_mode = is_note_trainer_mode();
+    document.getElementById("trainer-mode-selector").value = get_trainer_mode();
+
+    const container = document.getElementById("cim-container");
+    if (note_mode) {
+        container.classList.add("single-note-mode");
+    } else {
+        container.classList.remove("single-note-mode");
+    }
+
+    // There is only one set of note targets. The single note mode shows it
+    // in place of the flags; otherwise it lives in the quiz that follows a
+    // chord, which never opens in the single note mode.
+    const targets = document.getElementById("single-note-selector-container");
+    const flag_holder = document.getElementById("flag-holder");
+    const trainer_elem = document.getElementById("single-note-trainer");
+    if (note_mode && targets.parentElement !== container) {
+        dismiss_single_note_trainer();
+        flag_holder.after(targets);
+    } else if (!note_mode && targets.parentElement !== trainer_elem) {
+        trainer_elem.prepend(targets);
+    }
+
+    // A single chord is not worth quizzing, but its three notes are.
+    const first_level = Object.keys(CHORDS_TONE)[0];
+    for (let opt_elem of document.getElementById("chord-selector").options) {
+        if (opt_elem.value === first_level) {
+            opt_elem.hidden = !(note_mode || _EASTER_EGG_ENABLED);
+        }
+    }
+}
+
+function change_trainer_mode(to) {
+    let mode_selector = document.getElementById("trainer-mode-selector");
+    if (to !== undefined) {
+        mode_selector.value = to;
+    }
+
+    const current_profile = get_current_profile();
+    if (current_profile.trainer_mode !== mode_selector.value) {
+        console.log("Changing trainer mode from " + current_profile.trainer_mode +
+            " to " + mode_selector.value);
+        // As when changing levels: the session in progress is set aside,
+        // and a recent unfinished session of the other mode is resumed.
+        reset_stats(false);
+        current_profile.trainer_mode = mode_selector.value;
+        set_current_level(get_profile_level(current_profile));
+        retrieve_saved_stats();
+    }
+
+    populate_trainer_mode();
+    change_selector(get_current_level());
+    save_state();
+}
+
 function change_selector(to) {
     let chord_selector = document.getElementById("chord-selector");
 
@@ -912,6 +1123,9 @@ function change_selector(to) {
         || (is_black_level() && current_profile.show_chord_mode === "black_only"));
 
     populate_flags();
+    if (is_note_trainer_mode()) {
+        populate_note_targets();
+    }
     populate_audio();
 
     save_state();
@@ -926,6 +1140,7 @@ function reset_local_storage() {
     // Not exposed at the moment, useful for debugging.
     localStorage.removeItem(STATE_KEY);
     localStorage.removeItem(SESSION_HISTORY_KEY);
+    localStorage.removeItem(NOTE_SESSION_HISTORY_KEY);
 }
 
 function reset_stats(done = true) {
@@ -938,14 +1153,39 @@ function reset_stats(done = true) {
         _PERSIST_REACTION_FACE_ENABLED = false;
         _EMOJI_LOCK = false;
     }
-    set_current_stats(new_stats());
+    set_current_stats(new_current_stats());
     _CURRENT_COEFFICIENTS = null; // Trigger re-calculation of weights.
     save_state();
     update_stats_display();
     populate_audio();
 }
 
-function get_session_history() {
+function get_note_session_history() {
+    if (_NOTE_SESSION_HISTORY === null) {
+        const history = localStorage.getObject(NOTE_SESSION_HISTORY_KEY);
+        if (history === null || typeof history !== "object" || Array.isArray(history)) {
+            _NOTE_SESSION_HISTORY = {};
+        } else {
+            _NOTE_SESSION_HISTORY = history;
+        }
+    }
+
+    return _NOTE_SESSION_HISTORY;
+}
+
+function store_session_history(mode) {
+    if (mode === _TRAINER_MODE_SINGLE_NOTES) {
+        localStorage.setObject(NOTE_SESSION_HISTORY_KEY, get_note_session_history());
+    } else {
+        localStorage.setObject(SESSION_HISTORY_KEY, get_session_history());
+    }
+}
+
+function get_session_history(mode = _TRAINER_MODE_CHORDS) {
+    if (mode === _TRAINER_MODE_SINGLE_NOTES) {
+        return get_note_session_history();
+    }
+
     let history = _SESSION_HISTORY;
     if (history === null) {
         history = localStorage.getObject(SESSION_HISTORY_KEY);
@@ -974,7 +1214,7 @@ function get_current_target_number() {
 }
 
 function get_current_session_history() {
-    let full_history = get_session_history();
+    let full_history = get_session_history(get_trainer_mode());
     const profile_id = get_current_profile()["id"];
     let histories = full_history[profile_id];
     if (histories === undefined) {
@@ -996,11 +1236,11 @@ function pop_latest_session_history() {
     get_current_session_history();
     const profile_id = get_current_profile()["id"];
 
-    return get_session_history()[profile_id][get_current_level()].pop();
+    return get_session_history(get_trainer_mode())[profile_id][get_current_level()].pop();
 }
 
 function save_session_history() {
-    let session_history = get_session_history();
+    let session_history = get_session_history(get_trainer_mode());
     const profile_id = get_current_profile()["id"];
 
     let current_session_history = session_history[profile_id];
@@ -1022,7 +1262,7 @@ function save_session_history() {
     }
 
     session_history[profile_id] = current_session_history;
-    localStorage.setObject(SESSION_HISTORY_KEY, session_history);
+    store_session_history(get_trainer_mode());
 }
 
 function save_state() {
@@ -1043,6 +1283,8 @@ function initialize_profile_defaults(profile) {
         single_note_mode: _DEFAULT_SINGLE_NOTE_MODE,
         single_note_correctness_mode: _DEFAULT_SINGLE_NOTE_CORRECTNESS_MODE,
         persist_reaction_face: _DEFAULT_PERSIST_REACTION_FACE,
+        trainer_mode: _DEFAULT_TRAINER_MODE,
+        current_note_level: _DEFAULT_NOTE_LEVEL,
     }
 
     for (const [val, default_val] of Object.entries(profile_defaults)) {
@@ -1077,6 +1319,10 @@ function load_state() {
         state["current_profile"] = _GUEST_USER_ID;
     }
 
+    if (state["current_note_level"] === undefined) {
+        state["current_note_level"] = _DEFAULT_NOTE_LEVEL;
+    }
+
     if (state["changelog_last_read_date"] === undefined) {
         state["changelog_last_read_date"] = null;
     }
@@ -1087,6 +1333,14 @@ function load_state() {
 
     for (let profile of Object.values(state.profiles)) {
         initialize_profile_defaults(profile);
+
+        // The trainer cannot start in a mode or at a level it does not know.
+        if (!_TRAINER_MODES.includes(profile.trainer_mode)) {
+            profile.trainer_mode = _DEFAULT_TRAINER_MODE;
+        }
+        if (!CHORDS_TONE.hasOwnProperty(profile.current_note_level)) {
+            profile.current_note_level = _DEFAULT_NOTE_LEVEL;
+        }
     }
 
     STATE = state;
@@ -1130,6 +1384,8 @@ function new_profile(name, icon, id, target_number=_DEFAULT_TARGET_NUMBER, show_
         stats: new_stats(),
         current_chord: _DEFAULT_CHORD,
         current_instrument: _DEFAULT_INSTRUMENT,
+        trainer_mode: _DEFAULT_TRAINER_MODE,
+        current_note_level: _DEFAULT_NOTE_LEVEL,
     }
 }
 
@@ -1165,7 +1421,8 @@ function clear_stats_history_modal() {
 
 function populate_stats_history_modal() {
     clear_stats_history_modal();
-    let array = Object.values(get_session_history()[STATE.current_profile]).flat();
+    let array = _TRAINER_MODES.flatMap((mode) => Object.values(
+        get_session_history(mode)[STATE.current_profile] || {}).flat());
     array.sort((a, b) => b.updated_time - a.updated_time);
 
     let stats_container = document.getElementById("stats-history-container");
@@ -1182,8 +1439,13 @@ function populate_stats_history_modal() {
 
         const date = new Date(session.start_time * 1000);
 
+        const is_note_session = (session.trainer_mode === _TRAINER_MODE_SINGLE_NOTES);
+
         let div = document.createElement("div");
         div.classList.add("stats-history-item");
+        if (is_note_session) {
+            div.classList.add("single-note-session");
+        }
 
         let color = document.createElement("div");
         color.classList.add(session["current_chord"]);
@@ -1199,8 +1461,8 @@ function populate_stats_history_modal() {
         stats.classList.add("session-stats");
 
         let chord_stats_text = document.createElement("div");
-        chord_stats_text.innerText = correct + " / " + identifications + " (" +
-            percentage.toFixed(1) + "%)";
+        chord_stats_text.innerText = (is_note_session ? "♪ " : "") +
+            correct + " / " + identifications + " (" + percentage.toFixed(1) + "%)";
         stats.appendChild(chord_stats_text);
 
         if (session.notes && session.notes.identifications > 0) {
@@ -1654,9 +1916,11 @@ function set_current_profile(profile) {
     populate_profile_ui_elements();
     set_chord_display_mode(profile.chord_display_mode);
 
+    populate_trainer_mode();
+
     // Instrument must come first
     change_instrument(profile.current_instrument);
-    change_selector(profile.current_chord);
+    change_selector(get_profile_level(profile));
 
     save_state();
 }
@@ -1850,7 +2114,8 @@ function download_state() {
         format_version: 1,
         exported_at: get_current_timestamp(),
         state: STATE,
-        history: get_session_history()
+        history: get_session_history(),
+        note_history: get_note_session_history()
     }, null, 2);
     const data = new Blob([state_json]);
 
@@ -1870,6 +2135,7 @@ function reset_import_dialog() {
     _IMPORT_PROFILE_PLANS = [];
     _IMPORT_MERGED_STATE = null;
     _IMPORT_MERGED_HISTORY = null;
+    _IMPORT_MERGED_NOTE_HISTORY = null;
     _IMPORT_CONFLICTS = [];
     _IMPORT_CONFLICT_INDEX = 0;
     _IMPORT_CHOICE_FOR_ALL = null;
@@ -1923,7 +2189,35 @@ function migrate_imported_profile(profile) {
     if (profile.current_instrument === undefined || profile.current_instrument === null) {
         profile.current_instrument = _DEFAULT_INSTRUMENT;
     }
+    if (profile.trainer_mode === null) {
+        profile.trainer_mode = _DEFAULT_TRAINER_MODE;
+    }
+    if (profile.current_note_level === null) {
+        profile.current_note_level = _DEFAULT_NOTE_LEVEL;
+    }
     initialize_profile_defaults(profile);
+}
+
+function validate_import_history(history, label) {
+    if (typeof history !== "object" || Array.isArray(history)) {
+        throw new Error("The backup's " + label + " is invalid.");
+    }
+    const capitalized_label = label[0].toUpperCase() + label.slice(1);
+    for (const [profile_id, profile_history] of Object.entries(history)) {
+        if (profile_history === null || typeof profile_history !== "object" ||
+            Array.isArray(profile_history)) {
+            throw new Error(
+                capitalized_label + " for profile ID " + profile_id + " must be an object; got " +
+                import_value_description(profile_history) + ".");
+        }
+        for (const [chord, sessions] of Object.entries(profile_history)) {
+            if (!Array.isArray(sessions)) {
+                throw new Error(
+                    capitalized_label + " for profile ID " + profile_id + ", chord `" + chord +
+                    "` must be an array; got " + import_value_description(sessions) + ".");
+            }
+        }
+    }
 }
 
 function validate_import(imported) {
@@ -1980,28 +2274,30 @@ function validate_import(imported) {
             invalid_import_profile(
                 profile, "persist_reaction_face", "must be a boolean");
         }
+        validate_import_profile_choice(profile, "trainer_mode", _TRAINER_MODES);
+        validate_import_profile_choice(
+            profile, "current_note_level", Object.keys(CHORDS_TONE));
+        if (profile.note_trainer_stats !== undefined &&
+            (profile.note_trainer_stats === null ||
+             typeof profile.note_trainer_stats !== "object" ||
+             Array.isArray(profile.note_trainer_stats))) {
+            invalid_import_profile(profile, "note_trainer_stats", "must be an object");
+        }
     }
 
     if (imported.history === undefined || imported.history === null) {
         imported.history = {};
     }
-    if (typeof imported.history !== "object" || Array.isArray(imported.history)) {
-        throw new Error("The backup's session history is invalid.");
+    validate_import_history(imported.history, "session history");
+
+    // Backups from before the single note mode have no note history. That
+    // is kept as null rather than as an empty history, because such a
+    // backup does not say that there are no note sessions.
+    if (imported.note_history === undefined) {
+        imported.note_history = null;
     }
-    for (const [profile_id, profile_history] of Object.entries(imported.history)) {
-        if (profile_history === null || typeof profile_history !== "object" ||
-            Array.isArray(profile_history)) {
-            throw new Error(
-                "Session history for profile ID " + profile_id + " must be an object; got " +
-                import_value_description(profile_history) + ".");
-        }
-        for (const [chord, sessions] of Object.entries(profile_history)) {
-            if (!Array.isArray(sessions)) {
-                throw new Error(
-                    "Session history for profile ID " + profile_id + ", chord `" + chord +
-                    "` must be an array; got " + import_value_description(sessions) + ".");
-            }
-        }
+    if (imported.note_history !== null) {
+        validate_import_history(imported.note_history, "single note session history");
     }
 
     if (imported.state.changelog_last_read_date === undefined) {
@@ -2020,15 +2316,18 @@ function latest_backup_data_timestamp(imported) {
         latest = Math.max(
             latest,
             Number(profile.settings_updated_time) || 0,
-            Number(profile.stats?.updated_time) || 0);
+            Number(profile.stats?.updated_time) || 0,
+            Number(profile.note_trainer_stats?.updated_time) || 0);
     }
-    for (const profile_history of Object.values(imported.history)) {
-        for (const sessions of Object.values(profile_history)) {
-            for (const session of sessions) {
-                latest = Math.max(
-                    latest,
-                    Number(session.updated_time) || 0,
-                    Number(session.start_time) || 0);
+    for (const history of [imported.history, imported.note_history || {}]) {
+        for (const profile_history of Object.values(history)) {
+            for (const sessions of Object.values(profile_history)) {
+                for (const session of sessions) {
+                    latest = Math.max(
+                        latest,
+                        Number(session.updated_time) || 0,
+                        Number(session.start_time) || 0);
+                }
             }
         }
     }
@@ -2066,9 +2365,13 @@ async function import_state_file(file_input) {
     document.getElementById("import-state-container").classList.add("visible");
 }
 
-function install_imported_data(state, history) {
+function install_imported_data(state, history, note_history) {
     localStorage.setObject(STATE_KEY, state);
     localStorage.setObject(SESSION_HISTORY_KEY, history);
+    if (Object.keys(note_history).length > 0 ||
+        localStorage.getItem(NOTE_SESSION_HISTORY_KEY) !== null) {
+        localStorage.setObject(NOTE_SESSION_HISTORY_KEY, note_history);
+    }
     window.location.reload();
 }
 
@@ -2128,6 +2431,28 @@ function find_merge_profile_id(profiles, imported_profile) {
     return matching_name === undefined ? null : String(matching_name.id);
 }
 
+function all_profile_sessions(history, note_history, profile_id) {
+    // The import dialog summarizes the sessions of both trainer modes
+    // together. The result has the shape of a profile's history (an object
+    // of session arrays), which is what the summary functions take.
+    return {
+        [_TRAINER_MODE_CHORDS]: Object.values(
+            (history || {})[profile_id] || {}).flat(),
+        [_TRAINER_MODE_SINGLE_NOTES]: Object.values(
+            (note_history || {})[profile_id] || {}).flat(),
+    };
+}
+
+function local_profile_sessions(profile_id) {
+    return all_profile_sessions(
+        get_session_history(), get_note_session_history(), profile_id);
+}
+
+function imported_profile_sessions(profile_id) {
+    return all_profile_sessions(
+        _PENDING_IMPORT.history, _PENDING_IMPORT.note_history, profile_id);
+}
+
 function profile_sessions(profile_history) {
     const sessions = Object.values(profile_history || {}).flat()
         .filter((session) => Number(session.identifications) > 0)
@@ -2136,7 +2461,8 @@ function profile_sessions(profile_history) {
     const unique = new Map();
     for (const session of sessions) {
         const key = [session.start_time, session.updated_time,
-                     session.identifications, session.current_chord].join("|");
+                     session.identifications, session.current_chord,
+                     session.trainer_mode].join("|");
         unique.set(key, session);
     }
     return Array.from(unique.values()).sort(
@@ -2162,8 +2488,11 @@ function summarize_profile(profile, profile_history) {
 function profile_has_importable_data(profile, profile_history) {
     if (summarize_profile(profile, profile_history).sessions > 0 ||
         Number(profile.stats?.identifications) > 0 ||
+        Number(profile.note_trainer_stats?.identifications) > 0 ||
         profile.current_chord !== _DEFAULT_CHORD ||
-        profile.current_instrument !== _DEFAULT_INSTRUMENT) {
+        profile.current_instrument !== _DEFAULT_INSTRUMENT ||
+        profile.trainer_mode !== _DEFAULT_TRAINER_MODE ||
+        profile.current_note_level !== _DEFAULT_NOTE_LEVEL) {
         return true;
     }
     if (profile.id != _GUEST_USER_ID) {
@@ -2199,7 +2528,7 @@ function profile_conflict_count(local_profile, imported_profile) {
 function prepare_import_preview() {
     const imported_profiles = Object.values(_PENDING_IMPORT.state.profiles)
         .filter((profile) => profile_has_importable_data(
-            profile, _PENDING_IMPORT.history[String(profile.id)]));
+            profile, imported_profile_sessions(String(profile.id))));
     _IMPORT_PROFILE_PLANS = imported_profiles.map((profile) => {
         const target_id = find_merge_profile_id(STATE.profiles, profile);
         const local_profile = target_id === null ? null : STATE.profiles[target_id];
@@ -2220,7 +2549,7 @@ function prepare_import_preview() {
     const profile_word = _IMPORT_PROFILE_PLANS.length === 1 ? "profile" : "profiles";
     const session_count = _IMPORT_PROFILE_PLANS.reduce((total, plan) =>
         total + summarize_profile(
-            plan.imported, _PENDING_IMPORT.history[plan.imported_id]).sessions, 0);
+            plan.imported, imported_profile_sessions(plan.imported_id)).sessions, 0);
     const global_conflict = differing_settings(
         STATE, _PENDING_IMPORT.state, _GLOBAL_SETTING_FIELDS).length > 0;
     const profile_conflicts = _IMPORT_PROFILE_PLANS.filter(
@@ -2321,11 +2650,11 @@ function populate_single_profile_preview(plan) {
     render_profile_summary(
         document.getElementById("existing-profile-summary"),
         plan.local,
-        plan.target_id === null ? {} : get_session_history()[plan.target_id]);
+        plan.target_id === null ? {} : local_profile_sessions(plan.target_id));
     render_profile_summary(
         document.getElementById("incoming-profile-summary"),
         plan.imported,
-        _PENDING_IMPORT.history[plan.imported_id]);
+        imported_profile_sessions(plan.imported_id));
 
     const description = plan.local === null
         ? "This is a new profile, so merging can happen automatically."
@@ -2385,9 +2714,9 @@ function populate_multiple_profile_preview() {
         append_table_summary(
             row,
             plan.local,
-            plan.target_id === null ? {} : get_session_history()[plan.target_id]);
+            plan.target_id === null ? {} : local_profile_sessions(plan.target_id));
         append_table_summary(
-            row, plan.imported, _PENDING_IMPORT.history[plan.imported_id]);
+            row, plan.imported, imported_profile_sessions(plan.imported_id));
 
         for (const action of ["merge", "replace", "skip"]) {
             const cell = document.createElement("td");
@@ -2463,10 +2792,25 @@ function merge_profile_history(target_history, imported_history) {
     }
 }
 
+function profile_updated_time(profile) {
+    return Math.max(
+        profile.stats?.updated_time || 0,
+        profile.note_trainer_stats?.updated_time || 0);
+}
+
 function newer_profile(first, second) {
-    const first_time = first.stats?.updated_time || 0;
-    const second_time = second.stats?.updated_time || 0;
-    return first_time >= second_time ? first : second;
+    return profile_updated_time(first) >= profile_updated_time(second) ? first : second;
+}
+
+function import_profile_history(merged_history, imported_profile_history, target_id, action) {
+    if (action === "replace") {
+        merged_history[target_id] = clone_object(imported_profile_history);
+    } else {
+        if (merged_history[target_id] === undefined) {
+            merged_history[target_id] = {};
+        }
+        merge_profile_history(merged_history[target_id], imported_profile_history);
+    }
 }
 
 function latest_changelog_read_date(local_date, imported_date) {
@@ -2486,6 +2830,7 @@ function apply_import_plan() {
 
     _IMPORT_MERGED_STATE = clone_object(STATE);
     _IMPORT_MERGED_HISTORY = clone_object(get_session_history());
+    _IMPORT_MERGED_NOTE_HISTORY = clone_object(get_note_session_history());
     _IMPORT_CONFLICTS = [];
 
     const selected_plans = _IMPORT_PROFILE_PLANS.filter(
@@ -2536,16 +2881,16 @@ function apply_import_plan() {
             }
         }
 
-        const imported_profile_history =
-            _PENDING_IMPORT.history[plan.imported_id] || {};
-        if (plan.action === "replace") {
-            _IMPORT_MERGED_HISTORY[target_id] = clone_object(imported_profile_history);
-        } else {
-            if (_IMPORT_MERGED_HISTORY[target_id] === undefined) {
-                _IMPORT_MERGED_HISTORY[target_id] = {};
-            }
-            merge_profile_history(
-                _IMPORT_MERGED_HISTORY[target_id], imported_profile_history);
+        import_profile_history(
+            _IMPORT_MERGED_HISTORY, _PENDING_IMPORT.history[plan.imported_id] || {},
+            target_id, plan.action);
+        // A backup without a note history leaves the note sessions on this
+        // device alone, even when replacing the profile.
+        if (_PENDING_IMPORT.note_history !== null) {
+            import_profile_history(
+                _IMPORT_MERGED_NOTE_HISTORY,
+                _PENDING_IMPORT.note_history[plan.imported_id] || {},
+                target_id, plan.action);
         }
     }
 
@@ -2570,7 +2915,8 @@ function apply_import_plan() {
     }
 
     if (_IMPORT_CONFLICTS.length === 0) {
-        install_imported_data(_IMPORT_MERGED_STATE, _IMPORT_MERGED_HISTORY);
+        install_imported_data(
+            _IMPORT_MERGED_STATE, _IMPORT_MERGED_HISTORY, _IMPORT_MERGED_NOTE_HISTORY);
         return;
     }
 
@@ -2697,7 +3043,8 @@ function save_import_settings_choice() {
 
     _IMPORT_CONFLICT_INDEX++;
     if (_IMPORT_CONFLICT_INDEX === _IMPORT_CONFLICTS.length) {
-        install_imported_data(_IMPORT_MERGED_STATE, _IMPORT_MERGED_HISTORY);
+        install_imported_data(
+            _IMPORT_MERGED_STATE, _IMPORT_MERGED_HISTORY, _IMPORT_MERGED_NOTE_HISTORY);
         return;
     }
     document.getElementById("apply-import-choice-to-all").checked = false;
@@ -2828,9 +3175,7 @@ function calculate_coefficients(matrix, wrong_weight = 5.0, mistaken_for_weight 
     return coefficients;
 }
 
-function clean_session_history() {
-    console.log("Cleaning session history");
-    let full_history = get_session_history();
+function clean_history(full_history) {
     // Remove any sessions that have 0 identifications, and for any
     // remaining sessions, make sure that the chord recorded is the right one
     // (this only applies to sessions recorded before a certain bug was fixed).
@@ -2865,6 +3210,19 @@ function clean_session_history() {
                 }, []);
         }
     }
+}
+
+function clean_session_history() {
+    console.log("Cleaning session history");
+    clean_history(get_session_history());
+    store_session_history(_TRAINER_MODE_CHORDS);
+
+    // The note history only comes into existence once the single note mode
+    // has been used.
+    if (localStorage.getItem(NOTE_SESSION_HISTORY_KEY) !== null) {
+        clean_history(get_note_session_history());
+        store_session_history(_TRAINER_MODE_SINGLE_NOTES);
+    }
 
     save_session_history();
 }
@@ -2883,8 +3241,9 @@ document.addEventListener("DOMContentLoaded", function() {
 
     populate_profile_ui_elements();
     set_chord_display_mode(profile.chord_display_mode);
+    populate_trainer_mode();
     change_instrument(profile.current_instrument);
-    change_selector(profile.current_chord);
+    change_selector(get_profile_level(profile));
     populate_infobox_triggers();
     populate_profile_pulldown();
     update_stats_display();
