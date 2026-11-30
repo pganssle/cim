@@ -1,0 +1,1 @@
+The statistics view now shows how many sessions were completed today, totals by day, by week, and over all time, and a table of which chords were mistaken for which, both for each period and for each session.
