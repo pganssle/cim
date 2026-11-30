@@ -12,7 +12,7 @@ version in `.nvmrc` is fine). From this directory:
 
 ```sh
 # Execute the notebook from top to bottom into a (git-ignored) .ipynb
-uv run jupytext --to ipynb --execute notebooks/weighting.py -o build/weighting.ipynb
+uv run jupytext --to ipynb --execute notebooks/weighting.py -o weighting.ipynb
 
 # Or work on it interactively: in JupyterLab, right-click
 # notebooks/weighting.py and choose Open With > Notebook
@@ -34,7 +34,7 @@ The notebook is stored as a
 [jupytext](https://jupytext.readthedocs.io/) `py:percent` script rather
 than an `.ipynb`. That keeps outputs and figures out of the repository by
 construction instead of relying on a stripping step, and it diffs as
-ordinary Python. `*.ipynb` and `build/` are git-ignored here.
+ordinary Python. `*.ipynb` files are git-ignored here.
 
 ## Layout
 

@@ -7,4 +7,3 @@ __pycache__/
 .coverage
 .ipynb_checkpoints/
 *.ipynb
-build/
